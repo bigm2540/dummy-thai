@@ -10,14 +10,68 @@ import {
 } from '../game/round.js';
 import { DEFAULT_CONFIG, toMoney } from '../game/scoring.js';
 import { getPlayerView } from '../game/playerView.js';
+import { timeoutMove } from '../game/timeout.js';
 
 export const MAX_PLAYERS = 4;
+export const MAX_NAME_LENGTH = 12; // ตรงกับ maxlength ของช่องกรอกชื่อ
+export const MAX_MONEY_RATE = 9999; // ช่องกรอกเรทรับได้ 4 หลัก
+
+// ตัดช่องว่างหัวท้าย + จำกัดความยาว (ไม่ตัดกลางอีโมจิ)
+export function cleanName(name) {
+  if (typeof name !== 'string') return '';
+  return name.trim().slice(0, MAX_NAME_LENGTH).replace(/[\uD800-\uDBFF]$/, '').trim();
+}
 
 // ตั้งค่าห้อง (นอกเหนือคะแนน) — เวลา/เวลา grace หลุด
 export const DEFAULT_SETTINGS = Object.freeze({
   graceSeconds: 60,   // เวลารอคนหลุดกลับมา ก่อนเด้ง popup ให้ host เลือก
-  turnSeconds: 0,     // 0 = ไม่จับเวลาต่อตา (M7 ค่อยเปิด)
+  hostTransferSeconds: 120, // host หลุดกลางแมตช์นานเท่านี้ → โอนสิทธิ์ให้คนถัดไป
+  emptyRoomSeconds: 1800,   // ทุกคนหลุดนานเท่านี้ → ลบห้องทิ้ง
+  turnSeconds: 0,     // 0 = ไม่จับเวลาต่อตา
 });
+
+// ---------- เวลาต่อตา ----------
+export const TURN_CHOICES = Object.freeze([0, 30, 45, 60, 90]); // ตัวเลือกตอนสร้างห้อง (วินาที)
+export const IDLE_AFTER = 2;     // หมดเวลาติดกันกี่ตา ถึงจะถือว่าไม่อยู่หน้าจอ
+export const IDLE_SECONDS = 10;  // เวลาต่อตาของคนที่ไม่อยู่หน้าจอ/หลุดอยู่ (วงจะได้ไม่ต้องรอ)
+export const cleanTurnSeconds = (n) => (TURN_CHOICES.includes(n) ? n : 0);
+
+// เวลาของตาปัจจุบัน (วินาที) · 0 = ไม่จับ
+export function turnBudget(room) {
+  const full = room.settings.turnSeconds;
+  if (!full || room.status !== 'PLAYING' || room.awaitingNextRound) return 0;
+  const pid = room.round.playerIds[room.round.currentSeat];
+  const away = !playerById(room, pid).connected || (room.idle?.[pid] ?? 0) >= IDLE_AFTER;
+  return away ? Math.min(IDLE_SECONDS, full) : full;
+}
+
+// ตั้งนาฬิกาเมื่อขึ้นตาใหม่ (เรียกก่อนส่ง view ทุกครั้ง) → อีกกี่ ms ต้องเล่นแทน หรือ null = ไม่จับ
+export const DEAL_MS = 1200;   // รอบใหม่: เผื่อเวลาแจกไพ่
+export const LATE_MS = 900;    // จอขึ้น 0 แล้วรออีกนิด เผื่อคำสั่งสุดท้ายยังเดินทางมาไม่ถึง
+export function syncClock(room, now = Date.now()) {
+  const { round } = room;
+  if (!room.settings.turnSeconds || room.status !== 'PLAYING' || room.awaitingNextRound) { room.clock = null; return null; }
+  if (room.clock?.round !== round || room.clock.turnNo !== round.turnNo) {
+    const seconds = turnBudget(room);
+    room.clock = { round, turnNo: round.turnNo, seconds, endsAt: now + seconds * 1000 + (round.turnNo === 1 ? DEAL_MS : 0) };
+  }
+  return Math.max(0, room.clock.endsAt + LATE_MS - now);
+}
+
+// หมดเวลา → เล่นแทนจนจบตา แล้วจดไว้ใน room.lastAuto ให้ทุกคนเห็นว่าระบบทำอะไรไป
+export function playTimeout(room) {
+  const { turnNo } = room.round;
+  const pid = room.round.playerIds[room.round.currentSeat];
+  const count = (room.idle?.[pid] ?? 0) + 1;
+  let last = null;
+  for (let i = 0; i < 40 && room.round.status === 'PLAYING' && room.round.turnNo === turnNo; i++) {
+    last = timeoutMove(getPlayerView(room.round, pid));
+    applyAction(room, pid, ...last);
+  }
+  room.idle = { ...room.idle, [pid]: count };
+  room.lastAuto = { seq: (room.lastAuto?.seq ?? 0) + 1, by: pid, action: last[0], cardId: last[1].cardId ?? null, count };
+  return room.lastAuto;
+}
 
 // ---------- ตัวสร้างรหัส/โทเคน (inject ได้เพื่อเทส) ----------
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // เลี่ยง 0/O/1/I
@@ -37,8 +91,11 @@ export function createRoom({
   hostName, config = DEFAULT_CONFIG, moneyRate, settings = DEFAULT_SETTINGS,
   genCode = randomCode, genToken = randomToken,
 } = {}) {
-  // เรทเงิน (บาท/คะแนน) ที่ host เลือก → override moneyRate ใน config
-  const rate = Number(moneyRate) > 0 ? Number(moneyRate) : config.moneyRate;
+  // เรทเงิน (บาท/คะแนน) ที่ host เลือก → override moneyRate ใน config · ไม่ส่งมา = ค่าเริ่มต้น
+  if (moneyRate !== undefined && !(Number.isInteger(moneyRate) && moneyRate >= 1 && moneyRate <= MAX_MONEY_RATE)) {
+    throw new Error(`เรทเงินต้องเป็นจำนวนเต็ม 1 ถึง ${MAX_MONEY_RATE} บาท`);
+  }
+  const rate = moneyRate ?? config.moneyRate;
   const room = {
     code: genCode(),
     hostId: null,
@@ -67,7 +124,7 @@ export function joinRoom(room, { name } = {}) {
   room.seq += 1;
   const player = {
     id: `p${room.seq}`,   // id เสถียร (ไม่เปลี่ยนแม้มีคนออก) → seat ใช้จัดลำดับแสดงผลแทน
-    name: name || `ผู้เล่น ${seat + 1}`,
+    name: cleanName(name) || `ผู้เล่น ${seat + 1}`,
     seat,
     token: room.genToken(),
     connected: true,
@@ -86,7 +143,12 @@ export function leaveRoom(room, playerId) {
   room.players.splice(idx, 1);
   room.players.forEach((p, i) => { p.seat = i; }); // เรียง seat ใหม่ (id เสถียร ไม่แตะ)
   if (room.players.length === 0) { room.status = 'FINISHED'; return room; }
-  if (!room.players.some((p) => p.id === room.hostId)) room.hostId = room.players[0].id;
+  if (!room.players.some((p) => p.id === room.hostId)) {
+    // หน้าคิดเงินไม่มีใครถูกเอาออก → ต้องให้คนที่ออนไลน์ ไม่งั้นเริ่มแมตช์ใหม่ไม่ได้
+    const online = room.status === 'FINISHED' ? room.players.find((p) => p.connected) : null;
+    room.hostId = (online ?? room.players[0]).id;
+    room.hostVacant = room.status === 'FINISHED' && !online;
+  }
   return room;
 }
 
@@ -96,6 +158,7 @@ export function markDisconnected(room, playerId, now = Date.now()) {
   if (!p) return null;
   p.connected = false;
   p.disconnectedAt = now;
+  p.overdue = false;
   return p;
 }
 
@@ -105,7 +168,34 @@ export function rejoinByToken(room, token) {
   if (!p) throw new Error('โทเคนไม่ถูกต้อง — กลับเข้าห้องไม่ได้');
   p.connected = true;
   p.disconnectedAt = null;
+  p.overdue = false;
+  // host หลุดครบเวลาตอนที่ไม่มีใครออนไลน์ → คนแรกที่กลับมารับสิทธิ์
+  if (room.hostVacant) {
+    room.hostVacant = false;
+    if (room.status !== 'WAITING') room.hostId = p.id;
+  }
   return p;
+}
+
+// หลุดเกิน grace แล้ว (ตัวจับเวลาเป็นคนเรียก) → ทุกคนเห็นจาก room view
+export function markOverdue(room, playerId) {
+  const p = playerById(room, playerId);
+  if (p && !p.connected) p.overdue = true;
+  return p;
+}
+
+// host หลุดครบ hostTransferSeconds → โอนให้ที่นั่งถัดไปที่ยังออนไลน์ (คืน host คนใหม่ หรือ null)
+export function transferHost(room, fromId) {
+  if (room.status === 'WAITING' || room.hostId !== fromId) return null;
+  const host = playerById(room, fromId);
+  if (!host || host.connected) return null;
+  const count = room.players.length; // players เรียงตาม seat อยู่แล้ว
+  for (let step = 1; step < count; step++) {
+    const next = room.players[(host.seat + step) % count];
+    if (next.connected) { room.hostId = next.id; return next; }
+  }
+  room.hostVacant = true;
+  return null;
 }
 
 // เกิน grace แล้วยังไม่กลับ? (ให้ socket layer ตัดสินใจเด้ง popup host)
@@ -149,10 +239,28 @@ function startNewRound(room, { deck } = {}) {
 }
 
 // ---------- ดำเนิน action ----------
+// ตรวจชนิดข้อมูลจาก client ก่อนถึง engine
+const need = (ok) => { if (!ok) throw new Error('ข้อมูลคำสั่งไม่ถูกต้อง'); };
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isId = (v) => typeof v === 'string';
+const isIds = (v) => Array.isArray(v) && v.every(isId) && new Set(v).size === v.length; // ห้ามส่งใบซ้ำ (กันปั๊มไพ่)
+
+const PAYLOAD_CHECKS = {
+  PICK_DISCARD: (p) => {
+    need(Number.isInteger(p.targetIndex) && isObject(p.plan));
+    const { meldCardIds, layoffMeldId } = p.plan;
+    need((meldCardIds === undefined || isIds(meldCardIds)) && (layoffMeldId === undefined || isId(layoffMeldId)));
+  },
+  MELD: (p) => need(isIds(p.cardIds)),
+  LAYOFF: (p) => need(isId(p.cardId) && isId(p.meldId)),
+  DISCARD: (p) => need(isId(p.cardId)),
+  KNOCK: (p) => need(isId(p.faceDownCardId)),
+};
+
 const DISPATCH = {
   SHOW_SPETO: (s, pid) => showSpeto(s, pid),
   DRAW_STOCK: (s, pid) => drawStock(s, pid),
-  PICK_DISCARD: (s, pid, p) => pickDiscard(s, pid, p.targetIndex, p.plan ?? {}),
+  PICK_DISCARD: (s, pid, p) => pickDiscard(s, pid, p.targetIndex, p.plan),
   MELD: (s, pid, p) => meld(s, pid, p.cardIds),
   LAYOFF: (s, pid, p) => layoff(s, pid, p.cardId, p.meldId),
   DISCARD: (s, pid, p) => discard(s, pid, p.cardId),
@@ -164,9 +272,15 @@ const DISPATCH = {
 export function applyAction(room, playerId, action, payload = {}) {
   if (room.status !== 'PLAYING' || !room.round) throw new Error('ยังไม่ได้เริ่มเกม');
   if (!playerById(room, playerId)) throw new Error('ไม่พบผู้เล่นในห้อง');
-  const fn = DISPATCH[action];
-  if (!fn) throw new Error(`action ไม่รู้จัก: ${action}`);
-  fn(room.round, playerId, payload);
+  if (typeof action !== 'string' || !Object.hasOwn(DISPATCH, action)) throw new Error('ไม่รู้จักคำสั่งนี้');
+  need(isObject(payload));
+  PAYLOAD_CHECKS[action]?.(payload);
+  // ทำบนสำเนาก่อน สำเร็จแล้วค่อยเขียนกลับ: คำสั่งที่ถูกปฏิเสธกลางทางต้องไม่ทิ้งร่องรอยไว้ในรอบ
+  // (เขียนกลับลง object เดิม เพราะนาฬิกาต่อตาจำรอบจากตัว object)
+  const draft = structuredClone(room.round);
+  DISPATCH[action](draft, playerId, payload);
+  Object.assign(room.round, draft);
+  if (room.idle?.[playerId]) room.idle[playerId] = 0; // เล่นเองแล้ว = กลับมาแล้ว
   if (room.round.status === 'ENDED') finalizeRound(room);
   return room;
 }
@@ -225,9 +339,11 @@ export function closeRoom(room) {
 // เริ่มแมตช์ใหม่หลังจบแมตช์ (host) → รีเซ็ตคะแนนสะสม กลับห้องรอ (คงผู้เล่น+เรทเงินเดิม)
 export function newMatch(room) {
   if (room.status !== 'FINISHED') throw new Error('เริ่มแมตช์ใหม่ได้เฉพาะตอนจบแมตช์แล้ว');
-  room.players.forEach((p) => { p.totalScore = 0; });
+  room.players.forEach((p) => { p.totalScore = 0; p.overdue = false; });
   room.status = 'WAITING';
   room.round = null;
+  room.idle = {};
+  room.clock = null;
   room.awaitingNextRound = false;
   room.lastSummary = null;
   room.finalSummary = null;
@@ -238,7 +354,7 @@ export function newMatch(room) {
 
 // ---------- views (ส่งให้ client) ----------
 // view สำหรับผู้เล่นคนหนึ่ง — รวมข้อมูลห้อง + (ถ้ากำลังเล่น) มุมมองรอบของเขา
-export function getRoomView(room, playerId) {
+export function getRoomView(room, playerId, now = Date.now()) {
   const base = {
     code: room.code,
     status: room.status,
@@ -247,11 +363,14 @@ export function getRoomView(room, playerId) {
     players: room.players.map((p) => ({
       id: p.id, name: p.name, seat: p.seat,
       connected: p.connected, totalScore: p.totalScore,
+      overdue: !p.connected && !!p.overdue,
     })),
     settings: room.settings,
     moneyRate: room.config.moneyRate,
     awaitingNextRound: room.awaitingNextRound,
     lastSummary: room.lastSummary,
+    lastAuto: room.lastAuto ?? null,
+    turnClock: room.clock ? { seconds: room.clock.seconds, leftMs: Math.max(0, room.clock.endsAt - now) } : null, // ส่งเวลาที่เหลือ ไม่ส่งเวลานาฬิกา (นาฬิกาเครื่องเพื่อนไม่ตรงกัน)
   };
   if (room.status === 'PLAYING' && room.round) {
     base.round = getPlayerView(room.round, playerId);

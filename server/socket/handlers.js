@@ -1,17 +1,25 @@
 // socket/handlers.js — เชื่อม Socket.IO เข้ากับ roomManager (รับ event → เรียก logic → ส่ง view กลับ)
-// แยกชัด: logic ห้อง/เกมอยู่ใน roomManager (เทสได้) — ที่นี่แค่ wiring + จับเวลา grace + broadcast
+// แยกชัด: logic ห้อง/เกมอยู่ใน roomManager (เทสได้) — ที่นี่แค่ wiring + ตัวจับเวลา (grace/host/ตา/ลบห้อง) + broadcast
 // ออกแบบให้ inject io ได้ → เทสด้วย fake io โดยไม่ต้องเปิดเน็ตจริง
 
 import * as rm from '../room/roomManager.js';
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 export function createGameServer(io) {
   const rooms = new Map();        // code -> room
   const conns = new Map();        // code -> Map(playerId -> socketId)
   const graceTimers = new Map();  // `${code}:${pid}` -> Timeout
+  const hostTimers = new Map();   // `${code}:${pid}` -> Timeout (รอโอนสิทธิ์ host)
+  const turnTimers = new Map();   // code -> Timeout (หมดเวลาต่อตา ห้องละ 1 ตัว)
+  const emptyTimers = new Map();  // code -> Timeout (ทุกคนหลุด รอลบห้อง)
 
   const keyOf = (code, pid) => `${code}:${pid}`;
 
   function bindSocket(socket, code, playerId) {
+    const old = socket.data;
+    // socket เดียวย้ายห้อง/ที่นั่ง → ที่นั่งเดิมถือว่าหลุด (ไม่งั้นค้างเป็นออนไลน์ตลอดไป ห้องไม่ถูกลบ)
+    if (old.code && (old.code !== code || old.playerId !== playerId)) drop(socket.id, old.code, old.playerId);
     socket.data.code = code;
     socket.data.playerId = playerId;
     if (!conns.has(code)) conns.set(code, new Map());
@@ -19,18 +27,127 @@ export function createGameServer(io) {
   }
 
   // ส่ง view เฉพาะตัวให้แต่ละผู้เล่นในห้อง (กันโกง — ไพ่ลับไม่ปนกัน)
+  function send(room) {
+    for (const [pid, sid] of conns.get(room.code) ?? []) {
+      io.to(sid).emit('room:update', rm.getRoomView(room, pid));
+    }
+  }
+
+  // ทุกการเปลี่ยนแปลงของห้องผ่านตรงนี้: เก็บห้องร้าง + ตั้งนาฬิกา แล้วค่อยส่ง view
   function broadcast(code) {
     const room = rooms.get(code);
-    const map = conns.get(code);
-    if (!room || !map) return;
-    for (const [pid, sid] of map) {
-      io.to(sid).emit('room:update', rm.getRoomView(room, pid));
+    if (!room) return;
+    if (!room.players.length) { destroyRoom(code); return; }
+    watchEmpty(room);
+    armTurn(room);
+    send(room);
+  }
+
+  function clearTimer(timers, key) {
+    clearTimeout(timers.get(key));
+    timers.delete(key);
+  }
+
+  function destroyRoom(code) {
+    clearTimer(turnTimers, code);
+    clearTimer(emptyTimers, code);
+    for (const timers of [graceTimers, hostTimers]) {
+      for (const k of timers.keys()) if (k.startsWith(`${code}:`)) clearTimer(timers, k);
+    }
+    rooms.delete(code);
+    conns.delete(code);
+  }
+
+  // ทุกคนหลุด → เริ่มนับลบห้อง (ไม่เริ่มนับใหม่ระหว่างทาง) · มีคนกลับมา → ยกเลิก
+  function watchEmpty(room) {
+    const { code } = room;
+    if (room.players.some((p) => p.connected)) { clearTimer(emptyTimers, code); return; }
+    if (emptyTimers.has(code)) return;
+    const t = setTimeout(() => destroyRoom(code), room.settings.emptyRoomSeconds * 1000);
+    t.unref?.(); // งานเก็บกวาดอย่างเดียว ไม่ต้องรั้งโปรเซสไว้
+    emptyTimers.set(code, t);
+  }
+
+  // นาฬิกาต่อตา: roomManager เป็นคนคิดว่าเหลือเท่าไร ที่นี่แค่ตั้งปลุก
+  function armTurn(room) {
+    const ms = rm.syncClock(room);
+    clearTimer(turnTimers, room.code);
+    if (ms === null) return;
+    const { round } = room;
+    const { turnNo } = round;
+    turnTimers.set(room.code, setTimeout(() => onTurnTimeout(room, round, turnNo), ms));
+  }
+
+  function onTurnTimeout(room, round, turnNo) {
+    turnTimers.delete(room.code);
+    // คำสั่งของผู้เล่นที่มาถึงก่อนชนะ: ต้องยังเป็นห้องเดิม รอบเดิม ตาเดิม
+    if (rooms.get(room.code) !== room || room.status !== 'PLAYING' || room.awaitingNextRound
+      || room.round !== round || round.turnNo !== turnNo) return;
+    try {
+      rm.playTimeout(room);
+      broadcast(room.code);
+    } catch (e) {
+      console.error(`เล่นแทนตอนหมดเวลาไม่สำเร็จ (ห้อง ${room.code}):`, e);
+      send(room); // ส่งสถานะล่าสุดโดยไม่ตั้งปลุกใหม่ กันวนรัว
     }
   }
 
   function clearGrace(code, pid) {
     const k = keyOf(code, pid);
-    if (graceTimers.has(k)) { clearTimeout(graceTimers.get(k)); graceTimers.delete(k); }
+    for (const timers of [graceTimers, hostTimers]) {
+      if (timers.has(k)) { clearTimeout(timers.get(k)); timers.delete(k); }
+    }
+  }
+
+  // นับ grace ของคนที่หลุด: ห้องรอ → เอาออก · กลางแมตช์ → เกินเวลา · จบแมตช์ → ไม่ทำอะไร (ต้องกลับมาดูยอดได้)
+  function startGrace(room, pid) {
+    const { code } = room;
+    const k = keyOf(code, pid);
+    graceTimers.set(k, setTimeout(() => {
+      graceTimers.delete(k);
+      const r2 = rooms.get(code);
+      if (!r2) return;
+      const p = rm.playerById(r2, pid);
+      if (!p || p.connected) return; // กลับมาแล้วใน grace → ไม่ต้องทำอะไร
+      if (r2.status === 'WAITING') {
+        // ยังไม่กลับใน grace → เอาออกจากห้องรอ (เปิดที่ว่าง)
+        try { rm.leaveRoom(r2, pid); } catch { /* */ }
+        broadcast(code);
+      } else if (r2.status === 'PLAYING') {
+        // เด้ง popup ให้ host เลือก รอต่อ/จบแมตช์ (client อ่านจาก players[].overdue)
+        rm.markOverdue(r2, pid);
+        broadcast(code);
+        const hostSid = conns.get(code)?.get(r2.hostId);
+        if (hostSid) io.to(hostSid).emit('peer:graceExpired', { playerId: pid });
+      }
+    }, room.settings.graceSeconds * 1000));
+  }
+
+  // host หลุดกลางแมตช์หรือหน้าคิดเงิน → นับเวลาโอนสิทธิ์ (แยกจาก grace ของ popup)
+  function watchHost(room, pid) {
+    if (room.status === 'WAITING' || room.hostId !== pid) return;
+    const k = keyOf(room.code, pid);
+    hostTimers.set(k, setTimeout(() => {
+      hostTimers.delete(k);
+      const r = rooms.get(room.code);
+      if (r && rm.transferHost(r, pid)) broadcast(r.code);
+    }, room.settings.hostTransferSeconds * 1000));
+  }
+
+  // ที่นั่งนี้ไม่มี socket แล้ว (หลุด/ปิดแท็บ)
+  function drop(socketId, code, playerId) {
+    const map = conns.get(code);
+    // ผู้เล่นต่อใหม่ด้วย socket อื่นไปแล้ว → socket เก่าที่เพิ่งหลุดไม่เกี่ยว (ไม่งั้นโดน mark หลุดทั้งที่เล่นอยู่)
+    if (map?.has(playerId) && map.get(playerId) !== socketId) return;
+    map?.delete(playerId);
+    const r = rooms.get(code);
+    if (!r || !rm.playerById(r, playerId)) return;
+    // หลุด (ทุกสถานะห้อง) → mark offline ไม่ลบทันที (กันหลุดแว้บเดียวห้องพัง) + จับเวลา grace
+    rm.markDisconnected(r, playerId);
+    broadcast(code);
+    clearGrace(code, playerId);
+    watchHost(r, playerId);
+    startGrace(r, playerId);
   }
 
   io.on('connection', (socket) => {
@@ -42,144 +159,117 @@ export function createGameServer(io) {
       if (r.hostId !== socket.data.playerId) throw new Error('เฉพาะ host ทำได้');
     };
 
-    socket.on('room:create', ({ name, moneyRate } = {}, cb) => {
+    // ลงทะเบียน event จุดเดียว: ข้อมูลผิดรูปแบบต้องได้คำตอบกลับ ห้ามทำเซิร์ฟเวอร์ล่ม
+    const on = (event, handler) => socket.on(event, (...args) => {
+      const cb = typeof args.at(-1) === 'function' ? args.at(-1) : undefined;
       try {
-        const r = rm.createRoom({ hostName: name, moneyRate });
-        rooms.set(r.code, r);
-        const host = r.players[0];
-        bindSocket(socket, r.code, host.id);
-        reply(cb, true, { code: r.code, token: host.token, playerId: host.id });
-        broadcast(r.code);
-      } catch (e) { reply(cb, false, { error: e.message }); }
+        handler(isObject(args[0]) ? args[0] : {}, cb);
+      } catch (e) {
+        reply(cb, false, { error: e.message });
+      }
     });
 
-    socket.on('room:join', ({ code, name } = {}, cb) => {
-      try {
-        const r = rooms.get(code);
-        if (!r) throw new Error('ไม่พบห้อง');
-        const p = rm.joinRoom(r, { name });
-        bindSocket(socket, code, p.id);
-        reply(cb, true, { code, token: p.token, playerId: p.id });
-        broadcast(code);
-      } catch (e) { reply(cb, false, { error: e.message }); }
+    on('room:create', ({ name, moneyRate, turnSeconds }, cb) => {
+      const settings = { ...rm.DEFAULT_SETTINGS, turnSeconds: rm.cleanTurnSeconds(turnSeconds) };
+      const r = rm.createRoom({ hostName: name, moneyRate, settings });
+      rooms.set(r.code, r);
+      const host = r.players[0];
+      bindSocket(socket, r.code, host.id);
+      reply(cb, true, { code: r.code, token: host.token, playerId: host.id });
+      broadcast(r.code);
+    });
+
+    on('room:join', ({ code, name }, cb) => {
+      const r = rooms.get(code);
+      if (!r) throw new Error('ไม่พบห้อง');
+      const p = rm.joinRoom(r, { name });
+      bindSocket(socket, code, p.id);
+      reply(cb, true, { code, token: p.token, playerId: p.id });
+      broadcast(code);
     });
 
     // กลับเข้าเกมด้วย token (auto จาก client หลัง reconnect)
-    socket.on('room:rejoin', ({ code, token } = {}, cb) => {
-      try {
-        const r = rooms.get(code);
-        if (!r) throw new Error('ไม่พบห้อง');
-        const p = rm.rejoinByToken(r, token);
-        clearGrace(code, p.id);
-        bindSocket(socket, code, p.id);
-        reply(cb, true, { code, token: p.token, playerId: p.id });
-        broadcast(code);
-      } catch (e) { reply(cb, false, { error: e.message }); }
+    on('room:rejoin', ({ code, token }, cb) => {
+      const r = rooms.get(code);
+      if (!r) throw new Error('ไม่พบห้อง');
+      const p = rm.rejoinByToken(r, token);
+      clearGrace(code, p.id);
+      bindSocket(socket, code, p.id);
+      reply(cb, true, { code, token: p.token, playerId: p.id });
+      broadcast(code);
     });
 
-    socket.on('room:start', (_payload, cb) => {
-      try {
-        const r = room(); requireHost(r);
-        rm.startGame(r);
-        reply(cb, true);
-        broadcast(r.code);
-      } catch (e) { reply(cb, false, { error: e.message }); }
+    on('room:start', (_payload, cb) => {
+      const r = room(); requireHost(r);
+      rm.startGame(r);
+      reply(cb, true);
+      broadcast(r.code);
     });
 
-    socket.on('game:action', ({ type, payload } = {}, cb) => {
-      try {
-        const r = room();
-        if (!r) throw new Error('ไม่พบห้อง');
-        rm.applyAction(r, socket.data.playerId, type, payload ?? {});
-        reply(cb, true);
-        broadcast(r.code);
-      } catch (e) { reply(cb, false, { error: e.message }); }
+    on('game:action', ({ type, payload }, cb) => {
+      const r = room();
+      if (!r) throw new Error('ไม่พบห้อง');
+      rm.applyAction(r, socket.data.playerId, type, payload ?? {});
+      reply(cb, true);
+      broadcast(r.code);
     });
 
-    socket.on('round:next', (_payload, cb) => {
-      try {
-        const r = room(); requireHost(r);
-        rm.startNextRound(r);
-        reply(cb, true);
-        broadcast(r.code);
-      } catch (e) { reply(cb, false, { error: e.message }); }
+    on('round:next', (_payload, cb) => {
+      const r = room(); requireHost(r);
+      rm.startNextRound(r);
+      reply(cb, true);
+      broadcast(r.code);
     });
 
-    socket.on('room:close', (_payload, cb) => {
-      try {
-        const r = room(); requireHost(r);
-        rm.closeRoom(r);
-        reply(cb, true);
-        broadcast(r.code);
-      } catch (e) { reply(cb, false, { error: e.message }); }
+    on('room:close', (_payload, cb) => {
+      const r = room(); requireHost(r);
+      rm.closeRoom(r);
+      reply(cb, true);
+      broadcast(r.code);
     });
 
     // host เริ่มแมตช์ใหม่หลังจบแมตช์ → รีเซ็ตคะแนน กลับห้องรอ
-    socket.on('room:newMatch', (_payload, cb) => {
-      try {
-        const r = room(); requireHost(r);
-        rm.newMatch(r);
-        reply(cb, true);
-        broadcast(r.code);
-      } catch (e) { reply(cb, false, { error: e.message }); }
+    on('room:newMatch', (_payload, cb) => {
+      const r = room(); requireHost(r);
+      rm.newMatch(r);
+      // คนที่หลุดค้างอยู่ (ก่อนหรือหลังจบแมตช์) → เริ่มนับ grace ของห้องรอใหม่
+      for (const p of r.players) {
+        if (p.connected) continue;
+        clearGrace(r.code, p.id);
+        startGrace(r, p.id);
+      }
+      reply(cb, true);
+      broadcast(r.code);
     });
 
     // ออกจากห้องเอง (ได้เฉพาะตอนรอเริ่ม WAITING หรือจบแมตช์ FINISHED — กลางเกมห้าม)
-    socket.on('room:leave', (_payload, cb) => {
-      try {
-        const { code, playerId } = socket.data;
-        const r = rooms.get(code);
-        if (!r) throw new Error('ไม่พบห้อง');
-        if (r.status === 'PLAYING') throw new Error('กลางเกมออกไม่ได้ (รอจบรอบ/จบแมตช์)');
-        rm.leaveRoom(r, playerId);          // throw ถ้ากลางเกม (กันซ้ำ)
-        conns.get(code)?.delete(playerId);
-        clearGrace(code, playerId);
-        socket.data = {};
-        reply(cb, true);
-        broadcast(code);                    // ห้องที่เหลือ refresh (id เสถียร — view ไม่เพี้ยน)
-      } catch (e) { reply(cb, false, { error: e.message }); }
+    on('room:leave', (_payload, cb) => {
+      const { code, playerId } = socket.data;
+      const r = rooms.get(code);
+      if (!r) throw new Error('ไม่พบห้อง');
+      if (r.status === 'PLAYING') throw new Error('กลางเกมออกไม่ได้ (รอจบรอบ/จบแมตช์)');
+      rm.leaveRoom(r, playerId);          // throw ถ้ากลางเกม (กันซ้ำ)
+      conns.get(code)?.delete(playerId);
+      clearGrace(code, playerId);
+      socket.data = {};
+      reply(cb, true);
+      broadcast(code);                    // ห้องที่เหลือ refresh (id เสถียร — view ไม่เพี้ยน)
     });
 
     // host ตัดสินใจเมื่อมีคนหลุดเกิน grace: 'wait' (รอต่อ) / 'end' (จบแมตช์)
-    socket.on('peer:resolve', ({ decision } = {}, cb) => {
-      try {
-        const r = room(); requireHost(r);
-        if (decision === 'end') rm.closeRoom(r);
-        reply(cb, true);
-        broadcast(r.code);
-      } catch (e) { reply(cb, false, { error: e.message }); }
+    on('peer:resolve', ({ decision }, cb) => {
+      const r = room(); requireHost(r);
+      if (decision !== 'wait' && decision !== 'end') throw new Error('ข้อมูลคำสั่งไม่ถูกต้อง');
+      if (decision === 'end') rm.closeRoom(r);
+      reply(cb, true);
+      broadcast(r.code);
     });
 
     socket.on('disconnect', () => {
       const { code, playerId } = socket.data;
-      if (!code || !playerId) return;
-      const map = conns.get(code);
-      if (map && map.get(playerId) === socket.id) map.delete(playerId); // ลบเฉพาะถ้ายังเป็น socket ปัจจุบัน
-      const r = rooms.get(code);
-      if (!r || r.status === 'FINISHED') return;
-      // หลุด (ทั้งห้องรอ + กำลังเล่น) → mark offline ไม่ลบทันที (กันหลุดแว้บเดียวห้องพัง) + จับเวลา grace
-      rm.markDisconnected(r, playerId);
-      broadcast(code);
-      clearGrace(code, playerId);
-      const k = keyOf(code, playerId);
-      graceTimers.set(k, setTimeout(() => {
-        graceTimers.delete(k);
-        const r2 = rooms.get(code);
-        if (!r2) return;
-        const p = rm.playerById(r2, playerId);
-        if (!p || p.connected) return; // กลับมาแล้วใน grace → ไม่ต้องทำอะไร
-        if (r2.status === 'WAITING') {
-          // ยังไม่กลับใน grace → เอาออกจากห้องรอ (เปิดที่ว่าง)
-          try { rm.leaveRoom(r2, playerId); } catch { /* */ }
-          broadcast(code);
-        } else if (r2.status === 'PLAYING') {
-          // เด้ง popup ให้ host เลือก รอต่อ/จบแมตช์
-          const hostSid = conns.get(code)?.get(r2.hostId);
-          if (hostSid) io.to(hostSid).emit('peer:graceExpired', { playerId });
-        }
-      }, r.settings.graceSeconds * 1000));
+      if (code && playerId) drop(socket.id, code, playerId);
     });
   });
 
-  return { rooms, conns, graceTimers, broadcast };
+  return { rooms, conns, graceTimers, hostTimers, turnTimers, emptyTimers, broadcast, destroyRoom };
 }

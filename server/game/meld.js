@@ -64,3 +64,53 @@ export function digDiscard(discard, targetIndex) {
     remaining: discard.slice(0, targetIndex),
   };
 }
+
+// ทุกชุดที่ประกอบได้จากไพ่กองหนึ่ง
+export function allMelds(cards) {
+  const out = [];
+  const byRank = {};
+  const bySuit = {};
+  for (const c of cards) { (byRank[c.rank] ??= []).push(c); (bySuit[c.suit] ??= []).push(c); }
+  for (const g of Object.values(byRank)) {
+    if (g.length < 3) continue;
+    out.push(g.slice());
+    if (g.length === 4) for (let i = 0; i < 4; i++) out.push(g.filter((_, k) => k !== i));
+  }
+  for (const g of Object.values(bySuit)) {
+    g.sort((a, b) => RANK_ORDER[a.rank] - RANK_ORDER[b.rank]);
+    for (let i = 0; i < g.length; i++) {
+      for (let j = i + 1; j < g.length && RANK_ORDER[g[j].rank] === RANK_ORDER[g[j - 1].rank] + 1; j++) {
+        if (j - i >= 2) out.push(g.slice(i, j + 1));
+      }
+    }
+  }
+  return out;
+}
+
+// ลงไพ่ต่อจนเหลือใบเดียว (พร้อมน็อค) ได้ไหม → คืน "ก้าวแรก" หรือ null · { done: true } = เหลือใบเดียวแล้ว
+// melds = ชุดบนโต๊ะ (array ของไพ่ หรือ meld ของ engine) · opened = เกิดแล้ว จึงฝากได้
+// ใช้ร่วมกันทั้งเซิร์ฟเวอร์ (กันเกมค้าง) และหน้าเว็บ
+export function finishStep(hand, melds, opened = true) {
+  const seen = new Set();
+  const flat = melds.map((m) => (Array.isArray(m) ? m : m.cards.map((mc) => mc.card)));
+  const ids = (cards) => cards.map((c) => c.id).sort().join();
+  const without = (cards, used) => cards.filter((c) => !used.some((u) => u.id === c.id));
+  const go = (h, t, open) => {
+    if (h.length === 1) return { done: true };
+    const key = `${ids(h)}|${t.map(ids).join('/')}`;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    for (const m of allMelds(h)) {
+      if (h.length - m.length < 1) continue;
+      if (go(without(h, m), [...t, m], true)) return { meld: m };
+    }
+    if (open) {
+      for (const c of h) {
+        const k = t.findIndex((m) => canLayOff(c, m));
+        if (k >= 0 && go(without(h, [c]), t.map((m, x) => (x === k ? [...m, c] : m)), true)) return { layoff: c, index: k };
+      }
+    }
+    return null;
+  };
+  return go(hand, flat, opened);
+}

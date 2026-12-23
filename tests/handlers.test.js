@@ -241,3 +241,22 @@ test('grace หมดเวลา → host ได้ peer:graceExpired', (t) => 
   assert.equal(ge.length, 1);
   assert.equal(ge[0].data.playerId, 'p3');
 });
+
+test('ต่อใหม่แล้ว socket เก่าเพิ่งหลุดตามมา → ผู้เล่นต้องไม่ถูกมองว่าหลุด', () => {
+  const io = makeFakeIo();
+  const { rooms, graceTimers } = createGameServer(io);
+  const oldSocket = io._connect('old');
+  const { code, token, playerId } = call(oldSocket, 'room:create', { name: 'นนท์' });
+  const newSocket = io._connect('new');
+  assert.equal(call(newSocket, 'room:rejoin', { code, token }).ok, true);
+
+  oldSocket.fire('disconnect');
+  const player = rooms.get(code).players.find((p) => p.id === playerId);
+  assert.equal(player.connected, true);
+  assert.equal(graceTimers.size, 0);
+
+  newSocket.fire('disconnect'); // ตัวที่ใช้อยู่หลุดจริง
+  assert.equal(player.connected, false);
+  assert.equal(graceTimers.size, 1);
+  for (const t of graceTimers.values()) clearTimeout(t);
+});

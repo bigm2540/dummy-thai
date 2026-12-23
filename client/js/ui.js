@@ -1,0 +1,556 @@
+// หน้าจอทั้งหมด: รับ view จาก Net แล้ววาด ไม่ตัดสินกติกาเอง
+import { pickOptions, bestGroups, checkMeld, layoffTargets, discardRisk, timeoutMove, meldCards, isSpeto, isValidSet, settle, RANK_ORDER } from './rules.js';
+import { createNet } from './socket.js';
+import { esc } from './esc.js';
+import { goneState, hostNotice } from './peers.js';
+import { createSound } from './sound.js';
+import { cues, isTurn } from './cues.js';
+
+let store = null; try { store = window.localStorage; } catch { /* ปิดคุกกี้: เล่นได้ แค่ไม่จำค่า */ }
+const Net = createNet(window.io(), store);
+const DEFAULT_PREFS = { assist: true, four: false, sound: true }; // ค่าเริ่มต้นตัวช่วยเล่น เปลี่ยนที่นี่ที่เดียว
+const $ = (s, r = document) => r.querySelector(s); const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const app = $('#app'); const sheet = $('#sheet');
+const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+const baht = (n) => `${sign(n)}฿`;
+const tone = (n) => (n > 0 ? 'pos' : n < 0 ? 'neg' : '');
+const ico = (id, c = '') => `<svg class="ico ${c}" aria-hidden="true"><use href="#${id}"/></svg>`;
+const SUIT = { S: 'โพดำ', H: 'โพแดง', D: 'ข้าวหลามตัด', C: 'ดอกจิก' }; const GLYPH = { S: '♠', H: '♥', D: '♦', C: '♣' };
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+let view = null; let sel = new Set(); let order = []; let sort = 'set'; let busy = false; let seen = 0; let screen = '';
+let reveal = null; let revealTimer = 0; const prefs = { ...DEFAULT_PREFS };
+let offline = false; let entering = false; // เน็ตเราหลุด / กำลังเข้าห้อง
+let asked = new Set(); let goneTitle = ''; // เพื่อนหลุดเกินเวลาที่ขึ้นแผ่นไปแล้ว
+try { Object.assign(prefs, JSON.parse(localStorage.getItem('dummy-prefs') || '{}')); } catch { /* เก็บค่าไม่ได้ก็ใช้ค่าเริ่มต้น */ }
+document.body.classList.toggle('four', prefs.four);
+let form = { tab: 'new', name: '', rate: 5, turn: 60, code: '' };
+const TURNS = [[0, 'ไม่จับ'], [30, '30 วิ'], [45, '45 วิ'], [60, '60 วิ'], [90, '90 วิ']];
+const sfx = createSound(() => prefs.sound);
+
+// ---------- ไพ่ ----------
+function card(c, { tag = 'span', cls = '', attr = '', by = '' } = {}) {
+  const head = view?.round?.headId === c.id; const sp = isSpeto(c);
+  const label = `${c.rank} ${SUIT[c.suit]}${sp ? ' สเปโต' : ''}${head ? ' ไพ่หัว' : ''}`;
+  return `<${tag} class="card ${c.suit}${sp ? ' speto' : ''}${head ? ' head' : ''} ${cls}" data-id="${c.id}" ${tag === 'button' ? 'type="button"' : 'role="img"'} aria-label="${label}" ${attr}>`
+    + `<span class="ix"><b>${c.rank}</b>${ico(c.suit)}${head ? ico('crown', 'mk') : sp ? ico('star', 'mk') : ''}</span>${ico(c.suit, 'pip')}${by ? `<i class="by ${by}"></i>` : ''}</${tag}>`;
+}
+const mini = (cards, hot) => `<span class="minis">${cards.map((c) => card(c, { cls: c.id === hot ? 'hot' : '' })).join('')}</span>`;
+const byRank = (a, b) => RANK_ORDER[a.rank] - RANK_ORDER[b.rank];
+const tidy = (cards) => (isValidSet(cards) ? cards : cards.slice().sort(byRank));
+
+// ---------- ผู้เล่น ----------
+// คนที่ออกห้องไปหลังจบแมตช์ยังอยู่ในสรุปยอด
+const P = (id) => view.players.find((p) => p.id === id) ?? view.finalSummary?.filter((x) => x.playerId === id).map((x) => ({ ...x, id }))[0];
+const nameOf = (id) => (id === view.you ? 'คุณ' : esc(P(id)?.name ?? 'ผู้เล่น'));
+// สีประจำที่นั่ง: เรา=0, คนถัดไปตามเลขที่นั่ง=1..3
+const tint = (id) => { const ids = view.players.map((p) => p.id); return `p${(ids.indexOf(id) - ids.indexOf(view.you) + 4) % 4}`; };
+const initial = (n) => (n.match(/[ก-ฮA-Za-z0-9]/)?.[0] ?? '?').toUpperCase();
+const ava = (id) => `<span class="ava ${tint(id)}">${initial(P(id)?.name ?? '?')}</span>`;
+const liveTotal = (id) => {
+  const base = P(id).totalScore; const r = view.round;
+  return view.status === 'PLAYING' && r && !view.awaitingNextRound ? base + (r.scores[id] || 0) : base;
+};
+
+// ---------- เหตุการณ์ที่ได้/เสียแต้ม ----------
+const KNOCK = { normal: 'น็อค', dark: 'น็อคมืด', color: 'น็อคสี', darkColor: 'น็อคมืดสี' };
+const EV = { HEAD_MELD: 'เกิดหัว', SPETO_MELD: 'เกิดสเปโต', SPETO_LAYOFF_SELF: 'ฝากสเปโตชุดตัวเอง', SPETO_LAYOFF_OTHER: 'ฝากสเปโตชุดเพื่อน', TING_DUMMY: 'ทิ้งดัมมี่', TING_FULL: 'ทิ้งเต็ม', PEE: 'โดนปี้', CLOSE_CARD: 'ใบปิดพิเศษ', AM_SPETO: 'อมสเปโต', SHOW_SPETO: 'โชว์สเปโต', STOCK_OUT: 'กองหมด แต้มสูงสุดชนะ' };
+function evName(e) {
+  const kn = KNOCK[/\((\w+)\)/.exec(e.note || '')?.[1]] || 'น็อค';
+  if (e.type === 'KNOCK') return kn;
+  if (e.type === 'KNOCK_NGOH') return `${kn} (มีคนโง่)`;
+  const m = /\b([SHDC])(10|[2-9JQKA])\b/.exec(e.note || '');
+  return `${EV[e.type] || 'แต้มพิเศษ'}${m ? ` ${m[2]}${GLYPH[m[1]]}` : ''}`;
+}
+const deltas = (e) => (Array.isArray(e.deltas) ? e.deltas : Object.entries(e.deltas).map(([id, amount]) => ({ id, amount })));
+
+// ---------- ส่งคำสั่ง ----------
+async function act(type, payload = {}) {
+  if (offline) { toast('เน็ตหลุด กำลังต่อใหม่'); return; }
+  if (busy) return; busy = true; const keep = sel; sel = new Set(); closeSheet();
+  const res = await Net.emit('game:action', { type, payload }); busy = false;
+  if (!res.ok) { sel = keep; sfx('no'); toast(res.error); draw(); }
+}
+async function send(ev, p) { const r = await Net.emit(ev, p); if (!r.ok) toast(r.error); return r.ok; }
+// เปิด/เข้าห้อง แล้วจำ session ไว้กลับเข้าเอง
+async function enter(ev, p) {
+  if (entering) return; entering = true; const r = await Net.emit(ev, p); entering = false;
+  if (r.ok) Net.session.save(r.code, r.token); else toast(r.error);
+}
+function toast(t) { const el = $('#toast'); el.textContent = t; el.className = 'on';
+  // แผ่นที่เปิดอยู่อยู่ชั้นบนสุดของจอ ต้องยกข้อความขึ้นไปเหนือแผ่น ไม่งั้นถูกบัง
+  el.removeAttribute('popover'); if (sheet.open && el.showPopover) { el.popover = 'manual'; el.showPopover(); }
+  clearTimeout(toast.t); toast.t = setTimeout(() => { el.className = ''; }, 2800); }
+
+// ปุ่มลำโพง: อยู่มุมขวาบนทุกหน้า กดครั้งเดียวเปิด/ปิด
+const sndBtn = () => `<button type="button" class="ib snd" data-do="sound" data-k="snd" role="switch" aria-checked="${prefs.sound}" aria-label="เสียงประกอบ">${ico(prefs.sound ? 'snd' : 'mute')}</button>`;
+// ---------- ล็อบบี้ ----------
+const demoCard = (id) => card({ id, suit: id[0], rank: id.slice(1) });
+function lobby() {
+  screen = 'lobby'; const f = form;
+  app.innerHTML = `<main class="lobby mat">${sndBtn()}<header class="hero"><h1>ดัมมี่ไทย</h1><p>เปิดวง 4 คน ส่งลิงก์ให้เพื่อน แล้วระบบจดแต้มให้เอง</p>
+    <div class="fan" aria-hidden="true">${['SQ', 'HK', 'D7', 'SA', 'C2'].map(demoCard).join('')}</div></header>
+  <form class="paper" id="lobby-form" novalidate>
+    <div class="tabs" role="tablist"><button type="button" role="tab" data-tab="new" aria-selected="${f.tab === 'new'}">เปิดห้องใหม่</button><button type="button" role="tab" data-tab="join" aria-selected="${f.tab === 'join'}">เข้าห้องเพื่อน</button></div>
+    <label class="fld"><span>ชื่อของคุณ</span><input id="name" maxlength="12" autocomplete="nickname" value="${esc(f.name)}" placeholder="เพื่อนจะเห็นชื่อนี้"></label>
+    ${f.tab === 'new' ? `<fieldset class="fld"><legend>เรทต่อ 1 คะแนน</legend><div class="rates">${[1, 5, 10, 20].map((n) => `<label><input type="radio" name="rate" value="${n}" ${f.rate === n ? 'checked' : ''}><span>${n}฿</span></label>`).join('')}<input class="own-r" id="own-rate" inputmode="numeric" maxlength="4" aria-label="เรทอื่น" placeholder="เรทอื่น" value="${[1, 5, 10, 20].includes(f.rate) ? '' : f.rate}"></div>
+      <p class="note" id="rate-note"></p></fieldset>
+      <fieldset class="fld"><legend>เวลาต่อตา</legend><div class="rates turns">${TURNS.map(([n, t]) => `<label><input type="radio" name="turn" value="${n}" ${f.turn === n ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
+      <p class="note" id="turn-note"></p></fieldset><button class="btn go" type="submit">เปิดห้อง</button>`
+    : `<label class="fld"><span>รหัสห้อง 4 ตัว</span><input id="code" class="code-in" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(f.code)}" placeholder="K7QF"></label><button class="btn go" type="submit">เข้าห้อง</button>`}
+    <button type="button" class="link" data-do="rules">อ่านกติกาก่อนเล่น</button>
+  </form></main>`;
+  rateNote(); turnNote();
+}
+function turnNote() { const n = $('#turn-note'); if (n) n.textContent = form.turn ? 'หมดเวลาแล้วระบบจั่วและทิ้งให้ 1 ใบ เลือกใบที่ไม่เสียแต้มก่อน' : 'เล่นสบายๆ รอกันได้ไม่จำกัด'; }
+function rateNote() { const n = $('#rate-note'); if (n) n.innerHTML = `น็อคชนะได้ <b>+${6 * form.rate}฿</b> เสียมากสุดต่อน็อคปกติ <b>−${3 * form.rate}฿</b>`; }
+app.addEventListener('input', (e) => {
+  if (e.target.id === 'name') form.name = e.target.value;
+  if (e.target.id === 'code') { form.code = e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  if (e.target.name === 'rate') { form.rate = +e.target.value; $('#own-rate').value = ''; rateNote(); }
+  if (e.target.name === 'turn') { form.turn = +e.target.value; turnNote(); }
+  if (e.target.id === 'own-rate') { e.target.value = e.target.value.replace(/\D/g, ''); form.rate = +e.target.value || 5; $$('[name=rate]').forEach((q) => { q.checked = +q.value === form.rate; }); rateNote(); }
+});
+app.addEventListener('submit', (e) => {
+  e.preventDefault(); const name = form.name.trim();
+  if (!name) { toast('ใส่ชื่อก่อนนะ เพื่อนจะได้รู้ว่าใคร'); $('#name').focus(); return; }
+  if (form.tab === 'join' && form.code.length !== 4) { toast('รหัสห้องต้องครบ 4 ตัว'); $('#code').focus(); return; }
+  reset(); form.tab === 'new' ? enter('room:create', { name, moneyRate: form.rate, turnSeconds: form.turn }) : enter('room:join', { name, code: form.code });
+});
+
+// ---------- ห้องรอ ----------
+function waiting() {
+  screen = 'waiting'; const n = view.players.length; const host = view.you === view.hostId;
+  const seats = [0, 1, 2, 3].map((i) => { const p = view.players[i];
+    return p ? `<li>${ava(p.id)}<span class="nm">${esc(p.name)}${p.id === view.you ? ' <small>คุณ</small>' : ''}</span><span class="st">${!p.connected ? 'หลุดอยู่' : p.id === view.hostId ? 'เจ้าของห้อง' : 'พร้อม'}</span></li>`
+      : '<li class="empty"><span class="ava"></span><span class="nm">ที่ว่าง</span><span class="st">รอเพื่อน</span></li>'; }).join('');
+  const away = view.players.filter((p) => !p.connected).map((p) => esc(p.name)).join(', ');
+  const wait = away ? `รอ ${away} กลับเข้าห้อง` : n < 4 ? `รออีก ${4 - n} คน` : '';
+  app.innerHTML = `<main class="lobby wait mat">${sndBtn()}<section class="hero"><p class="lbl">รหัสห้อง</p><p class="bigcode" aria-label="รหัสห้อง ${view.code.split('').join(' ')}">${view.code}</p>
+    <div class="row"><button class="btn go" data-do="share">ส่งลิงก์ให้เพื่อน</button><button class="btn" data-do="copy">คัดลอกลิงก์</button></div></section>
+  <section class="paper"><h2>ในวง ${n} จาก 4 คน</h2><ul class="seats">${seats}</ul><p class="note">เรท 1 คะแนน = <b>${view.moneyRate}฿</b><br>เวลาต่อตา <b>${view.settings.turnSeconds ? `${view.settings.turnSeconds} วินาที` : 'ไม่จับเวลา'}</b></p>
+    ${host ? `<button class="btn go" data-do="start" ${wait ? 'disabled' : ''}>${wait || 'เริ่มแจกไพ่'}</button>` : `<p class="waitline">${wait || 'ครบแล้ว รอเจ้าของห้องเริ่ม'}</p>`}
+    <button class="link" data-do="leave">ออกจากห้อง</button></section></main>`;
+}
+
+// ---------- โต๊ะ ----------
+const mode = () => { const w = innerWidth; const h = innerHeight; return w >= 720 && h >= 600 ? 'wide' : w > h && h < 600 ? 'land' : 'port'; };
+const sortNow = () => (!prefs.assist && sort === 'set' ? 'suit' : sort); // ปิดตัวช่วย = ไม่จัดชุดให้
+function hand() {
+  const r = view.round; const ids = r.yourHand.map((c) => c.id); const map = Object.fromEntries(r.yourHand.map((c) => [c.id, c]));
+  if (sortNow() !== 'own') {
+    const bySuit = (a, b) => 'SHDC'.indexOf(a.suit) - 'SHDC'.indexOf(b.suit) || byRank(a, b);
+    if (sortNow() === 'rank') order = r.yourHand.slice().sort((a, b) => byRank(a, b) || bySuit(a, b)).map((c) => c.id);
+    else if (sortNow() === 'suit') order = r.yourHand.slice().sort(bySuit).map((c) => c.id);
+    else { const g = bestGroups(r.yourHand).flatMap(tidy); const u = new Set(g.map((c) => c.id)); order = [...g, ...r.yourHand.filter((c) => !u.has(c.id)).sort(bySuit)].map((c) => c.id); }
+  } else { order = order.filter((id) => map[id]); ids.forEach((id) => { if (!order.includes(id)) order.push(id); }); }
+  return order.map((id) => map[id]);
+}
+const selected = () => view.round.yourHand.filter((c) => sel.has(c.id));
+const dug = () => view.round.discard.filter((c) => sel.has(c.id)); // ใบในกองที่แตะเลือกเอง (โหมดปิดตัวช่วย)
+
+function seat(id) {
+  const r = view.round; const p = P(id); const on = r.playerIds[r.currentSeat] === id && r.status === 'PLAYING';
+  const n = id === view.you ? r.yourHand.length : r.handCounts[id];
+  return `<div class="seat ${tint(id)}${on ? ' on' : ''}${p.connected ? '' : ' off'}" data-pid="${id}"><span class="ava ${tint(id)}">${initial(p.name)}</span>
+    <span class="nm">${nameOf(id)}</span><span class="sc"><span class="pt">${p.connected ? sign(r.scores[id] || 0) : 'หลุดอยู่'}</span>${on && clock ? '<span class="tl"><b data-clk></b> วิ</span>' : ''}</span><span class="cnt" aria-label="เหลือ ${n} ใบ"><i class="back"></i>${n}</span>${on && clock ? '<i class="drain"></i>' : ''}</div>`;
+}
+function meld(m, can) { // can = แตะเพื่อฝากได้ (เปิดตัวช่วย: เฉพาะชุดที่ฝากได้จริง, ปิด: ทุกชุด)
+  const cards = isValidSet(meldCards(m)) ? m.cards : m.cards.slice().sort((a, b) => byRank(a.card, b.card));
+  const inner = cards.map((mc) => card(mc.card, { by: mc.placedBy !== m.ownerId ? tint(mc.placedBy) : '' })).join('');
+  return can ? `<button type="button" class="meld ${prefs.assist ? 'can' : 'tap'}" style="--n:${cards.length}" data-mid="${m.id}" aria-label="ฝากเข้าชุดของ${nameOf(m.ownerId)}">${inner}</button>` : `<div class="meld" style="--n:${cards.length}" data-mid="${m.id}">${inner}</div>`;
+}
+function owned(id, cans, empty) {
+  const ms = view.round.melds.filter((m) => m.ownerId === id);
+  if (!ms.length && !empty) return '';
+  return `<div class="own ${tint(id)}"><span class="own-nm">${id === view.you && mode() === 'wide' ? 'ชุดของคุณ' : nameOf(id)}</span>${ms.map((m) => meld(m, cans.includes(m))).join('') || '<span class="none">ยังไม่เกิด</span>'}</div>`;
+}
+
+function plan() { // สรุปว่าตอนนี้ทำอะไรได้ → ใช้ทั้งปุ่มและข้อความนำทาง
+  const r = view.round; const a = r.allowedActions; const mine = r.playerIds[r.currentSeat] === view.you && r.status === 'PLAYING';
+  const s = selected(); const one = s.length === 1 ? s[0] : null;
+  const picks = mine && r.phase === 'DRAW' ? pickOptions(r) : [];
+  const cans = mine && one && a.includes('LAYOFF') ? layoffTargets(one, r) : [];
+  const chk = checkMeld(s, r); const risk = one ? discardRisk(one, r) : { cost: 0, names: [] };
+  if (mine && !prefs.assist && (r.phase === 'DRAW' || r.yourHand.length > 1)) return planSolo(r, a, s, one);
+  let hint = ''; const btns = [];
+  const who = r.playerIds[r.currentSeat];
+  if (!mine) hint = P(who)?.connected === false ? `รอ ${nameOf(who)} กลับเข้าเกม` : `ตาของ ${nameOf(who)} ${r.phase === 'DRAW' ? 'กำลังเลือกจั่วหรือเกิด' : 'กำลังลงไพ่'}`;
+  else if (r.phase === 'DRAW') {
+    // ใบจากกองเอามาลงเป็นชุด = เกิด · เอาไปต่อชุดบนโต๊ะ = ฝาก
+    const born = picks.some((o) => o.cards); const lays = picks.some((o) => o.meld); const word = born && lays ? 'เกิด/ฝาก' : lays ? 'ฝาก' : 'เกิด';
+    hint = r.lastTurn ? 'กองหมดแล้ว ตานี้เกิดแล้วน็อค หรือผ่านเพื่อจบรอบ' : prefs.assist && picks.length ? `จั่ว 1 ใบ หรือ${word}จากกองได้ ${picks.length} แบบ` : prefs.assist ? 'จั่ว 1 ใบ ใบในกองยังเข้าชุดไม่ได้' : 'จั่ว 1 ใบ หรือเกิดจากกองทิ้ง';
+    btns.push(a.includes('PASS') ? ['pass', 'ผ่าน จบรอบ', ''] : ['draw', 'จั่ว', 'go']);
+    btns.push(['pick', prefs.assist ? (!picks.length ? 'ยังเกิดไม่ได้' : lays && !born ? 'ฝากจากกอง' : word) : 'เกิด', picks.some((o) => o.bonus) && prefs.assist ? 'hot' : '', prefs.assist && !picks.length]);
+  } else if (r.yourHand.length === 1) {
+    hint = 'เหลือใบปิดใบเดียวแล้ว'; btns.push(['knock', 'น็อค!', 'knock']);
+  } else {
+    if (chk.why) hint = chk.why;
+    else if (chk.ok) hint = `ลง${chk.name} ${s.length} ใบได้`;
+    else if (one && risk.cost && prefs.assist && !r.openedFromHand) hint = `ทิ้งใบนี้โดน${risk.names.join(' + ')} −${risk.cost}${cans.length ? ' ฝากดีกว่า' : ''}`;
+    else if (cans.length) hint = 'ใบนี้ฝากได้ แตะชุดที่มีกรอบบนโต๊ะ';
+    else if (r.openedFromHand) hint = 'เกิดจากมือแล้ว ต้องลงต่อให้น็อคในตานี้';
+    else hint = one ? 'ทิ้งใบนี้ หรือเลือกเพิ่มให้ครบชุด' : 'เลือกไพ่เพื่อลงชุด ฝาก หรือทิ้ง 1 ใบ';
+    btns.push(['meld', chk.ok ? `เกิด${chk.name}` : 'เกิด', chk.ok ? 'go' : '', !chk.ok]);
+    btns.push(['layoff', 'ฝาก', cans.length ? 'go' : '', !cans.length]);
+    btns.push(['discard', one && risk.cost && prefs.assist ? `ทิ้ง −${risk.cost}` : 'ทิ้ง', one ? (risk.cost && prefs.assist ? 'risk' : cans.length ? '' : 'go') : '', !one || r.openedFromHand]);
+  }
+  return { r, mine, picks, cans, hint, btns, speto: a.includes('SHOW_SPETO') };
+}
+
+// ปิดตัวช่วย: ไม่บอกว่าอะไรลงได้ ให้เลือกเองแล้วค่อยตรวจตอนกด
+function planSolo(r, a, s, one) {
+  const base = { r, mine: true, picks: [], cans: [], speto: a.includes('SHOW_SPETO') };
+  if (r.phase === 'DRAW') {
+    const d = dug(); const n = d.length + s.length; const above = d.length ? r.discard.length - 1 - r.discard.findIndex((c) => c.id === d[0].id) : 0;
+    const lay = d.length === 1 && !s.length && r.youMelded;
+    const hint = !d.length ? (r.lastTurn ? 'กองหมดแล้ว ตานี้เกิดแล้วน็อค หรือผ่านเพื่อจบรอบ' : 'จั่ว หรือแตะใบในกองกับไพ่ในมือที่จะลงเป็นชุด')
+      : `${lay ? 'ใช้' : 'เกิดด้วย'} ${d[0].rank}${GLYPH[d[0].suit]}\uFE0E ${above ? `ได้อีก ${above} ใบที่ทับอยู่` : ''} ${lay ? 'เลือกไพ่ที่เข้าชุด หรือแตะชุดบนโต๊ะเพื่อฝาก' : `เลือกแล้ว ${n} ใบ`}`;
+    return { ...base, hint, cans: lay ? r.melds : [], btns: [a.includes('PASS') ? ['pass', 'ผ่าน จบรอบ', ''] : ['draw', 'จั่ว', d.length ? '' : 'go'], ['pick', 'เกิด', 'go', !d.length || n < 3]] };
+  }
+  const lay = one && a.includes('LAYOFF');
+  const hint = r.openedFromHand ? 'เกิดจากมือแล้ว ต้องลงต่อให้น็อคในตานี้' : lay ? 'ทิ้งใบนี้ หรือแตะชุดบนโต๊ะเพื่อฝาก' : s.length ? `เลือกแล้ว ${s.length} ใบ` : 'เลือกไพ่เพื่อลงชุด ฝาก หรือทิ้ง 1 ใบ';
+  return { ...base, hint, cans: lay ? r.melds : [], btns: [['meld', 'เกิด', s.length >= 3 ? 'go' : '', s.length < 3], ['layoff', 'ฝาก', '', !lay], ['discard', 'ทิ้ง', one ? 'go' : '', !one || r.openedFromHand]] };
+}
+function layTo(card, m) {
+  if (view.round.phase === 'DRAW') { const o = pickOptions(view.round).find((q) => q.meld?.id === m && q.target.id === card.id); if (o) act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); else toast('ใบนี้ฝากเข้าชุดนั้นไม่ได้'); return; }
+  if (layoffTargets(card, view.round).some((q) => q.id === m)) act('LAYOFF', { cardId: card.id, meldId: m });
+  else toast(view.round.openedFromHand ? 'ฝากตรงนี้ไม่ได้ หรือฝากแล้วจะน็อคไม่ได้' : 'ใบนี้ฝากเข้าชุดนั้นไม่ได้');
+}
+function pickSolo() {
+  const r = view.round; const ids = [...dug(), ...selected()].map((c) => c.id); const first = dug()[0].id;
+  const o = pickOptions(r).find((q) => q.cards && q.target.id === first && q.cards.length === ids.length && q.cards.every((c) => ids.includes(c.id)));
+  if (o) act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); else toast('ไพ่ที่เลือกยังลงเป็นตองหรือเรียงไม่ได้');
+}
+
+function table() {
+  const first = screen !== 'table'; const before = first ? null : snap(); const m = mode();
+  const x = plan(); const { r, mine, picks, cans } = x;
+  const ids = r.playerIds; const at = ids.indexOf(view.you); const pid = (k) => ids[(at + k + 4) % 4];
+  const queue = [1, 2, 3].map((k) => pid(k * r.direction)); // เรียงตามลำดับที่จะเล่นต่อจากเรา
+  const hot = new Set(prefs.assist ? picks.map((o) => o.i) : []); const low = r.stockCount <= 4;
+  const keepScroll = $('.melds')?.scrollTop || 0; const sides = ['.left>.own', '.right>.own', '.chips']; const keepSide = sides.map((q) => $(q)?.scrollTop || 0); const focusKey = document.activeElement?.dataset?.k;
+  const bar = `<header class="bar"><button class="ib" data-do="menu" aria-label="เมนู">${ico('menu')}</button><span class="room">ห้อง ${view.code}</span>
+    <span class="dir">${ico('cw', r.direction === 1 ? 'flip' : '')}<span>${r.direction === 1 ? 'วนทวนเข็ม' : 'วนตามเข็ม'}</span></span>${r.lastTurn ? '<span class="last">ตาสุดท้าย</span>' : ''}
+    <button type="button" class="asw" data-do="assist" data-k="assist" role="switch" aria-checked="${prefs.assist}">ตัวช่วย<i></i></button>
+    ${sndBtn()}
+    <button class="score-b" data-do="score">แต้ม <b class="${tone(liveTotal(view.you))}">${sign(liveTotal(view.you))}</b><small>${baht(liveTotal(view.you) * view.moneyRate)}</small></button></header>`;
+  const pile = `<section class="pile" aria-label="กองไพ่"><button type="button" class="stock${mine && r.phase === 'DRAW' && !r.lastTurn ? ' can' : ''}${low ? ' low' : ''}" data-do="draw" data-k="stock" aria-label="กองจั่ว เหลือ ${r.stockCount} ใบ" ${mine && r.phase === 'DRAW' && !r.lastTurn ? '' : 'disabled'}><i class="back"></i><b>${r.stockCount}</b></button>
+    <div class="disc" data-fit="disc">${r.discard.map((c, i) => card(c, { tag: 'button', cls: hot.has(i) ? 'hot' : sel.has(c.id) ? 'dug' : '', attr: `data-dig="${i}" data-k="d${c.id}" ${mine && r.phase === 'DRAW' ? '' : 'tabindex="-1"'}` })).join('')}</div></section>`;
+  const auto = mine && level() ? autoCard() : null;
+  const groups = prefs.assist ? bestGroups(r.yourHand) : [];
+  const chips = [...groups.map((g) => `<button type="button" class="chip" data-grp="${g.map((c) => c.id)}">${isValidSet(g) ? 'ตอง' : 'เรียง'} ${tidy(g).map((c) => `<span class="${c.suit}">${c.rank}${GLYPH[c.suit]}\uFE0E</span>`).join(' ')}</button>`),
+    ...(x.speto ? ['<button type="button" class="chip sp" data-do="speto">โชว์สเปโตครบ 2 ใบ +6</button>'] : [])].join('');
+  const SORT = { set: 'จัดชุด', suit: 'ดอก', rank: 'เลข', own: 'จัดเอง' };
+  const dock = `<section class="dock${mine ? ' mine' : ''}" aria-label="ไพ่ในมือ">${mine && clock ? '<i class="drain"></i>' : ''}<div class="lead">${mine && clock ? RING : ''}<p class="hint">${mine ? '<b>ตาคุณ</b> ' : ''}${hurry(x.hint)}</p><button type="button" class="sortb" data-do="sort" data-k="sort">เรียง: ${SORT[sortNow()]}</button></div>
+    ${chips ? `<div class="chips">${chips}</div>` : ''}<div class="hand" data-fit="hand">${hand().map((c) => card(c, { tag: 'button', cls: `${sel.has(c.id) ? 'sel' : ''}${auto === c.id ? ' auto' : ''}`, attr: `data-hand="${c.id}" data-k="h${c.id}" aria-pressed="${sel.has(c.id)}"` })).join('')}</div></section>
+    <section class="acts" aria-label="คำสั่ง">${x.btns.map(([d, t, c, off]) => `<button type="button" class="btn ${c}" data-do="${d}" data-k="a${d}" ${off ? 'disabled' : ''}>${t}</button>`).join('') || `<p class="waitline">รอตาคุณ</p>`}</section>`;
+  let mid;
+  if (m === 'wide') {
+    const z = (k, c) => `<section class="zone ${c}">${seat(pid(k))}${owned(pid(k), cans, true)}</section>`;
+    mid = `${z(3, 'left')}${z(2, 'north')}${z(1, 'right')}${pile}<section class="zone mine-z">${owned(view.you, cans, true)}</section>`;
+  } else {
+    const all = [view.you, ...queue].map((id) => owned(id, cans, false)).join('');
+    mid = `<section class="opps">${queue.map(seat).join('')}</section><section class="melds">${all || '<p class="none big">ยังไม่มีใครเกิด ชุดที่ลงจะโผล่ตรงนี้</p>'}</section>${pile}`;
+  }
+  const top = offline ? `<div class="top">${bar}<p class="net" role="status">เน็ตหลุด กำลังต่อใหม่</p></div>` : bar;
+  app.innerHTML = `<main class="table mat ${m}${first ? ' enter' : ''}${offline ? ' cut' : ''}">${top}${mid}${dock}${m === 'wide' && innerWidth >= 1240 ? `<aside class="log paper">${scoreHtml()}</aside>` : ''}</main>`;
+  screen = 'table'; fit(); const ml = $('.melds'); if (ml) ml.scrollTop = cans.length ? ml.scrollTop : keepScroll;
+  sides.forEach((q, i) => { const el = $(q); if (el) el.scrollTop = keepSide[i]; });
+  if (prefs.assist && cans.length) $('.meld.can')?.scrollIntoView({ block: 'nearest' });
+  if (focusKey) $(`[data-k="${focusKey}"]`)?.focus({ preventScroll: true });
+  if (before) fly(before);
+}
+
+// ให้ไพ่ทุกใบเห็นเลขเสมอ: ซ้อนชิดขึ้นเมื่อไพ่เยอะ ถ้าชิดเกินไปแบ่งเป็น 2 แถว
+function fit() {
+  $$('[data-fit]').forEach((el) => {
+    const cards = [...el.children]; const n = cards.length; if (!n) return;
+    const isHand = el.dataset.fit === 'hand'; const cs = getComputedStyle(el); const W = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); const cw = cards[0].offsetWidth;
+    // จอเตี้ยแนวนอน: ซ้อนชิดขึ้นแทนขึ้นแถวสอง ปุ่มคำสั่งจะได้ไม่ล้น
+    const min = cw * (isHand ? (el.closest('.land') ? 0.42 : 0.5) : 0.56); const max = cw + (isHand ? 6 : 4);
+    let rows = 1; while (rows < 3 && Math.ceil(n / rows) > 1 && (W - cw) / (Math.ceil(n / rows) - 1) < min) rows++;
+    const per = Math.ceil(n / rows); const step = per > 1 ? Math.min(max, (W - cw) / (per - 1)) : max;
+    el.style.setProperty('--pull', `${step - cw}px`); el.classList.toggle('multi', rows > 1); el.classList.toggle('tight', step < cw * 0.95);
+    el.replaceChildren(...Array.from({ length: rows }, (_, k) => { const d = document.createElement('div'); d.className = 'rw'; d.append(...cards.slice(k * per, (k + 1) * per)); return d; }));
+  });
+}
+
+// ---------- ไพ่บินจากที่เดิมไปที่ใหม่ ----------
+function snap() {
+  const at = {}; $$('.table [data-id]').forEach((e) => { at[e.dataset.id] = e.getBoundingClientRect(); });
+  const seats = {}; $$('.seat').forEach((e) => { seats[e.dataset.pid] = e.getBoundingClientRect(); });
+  return { at, seats, stock: $('.stock .back')?.getBoundingClientRect(), counts: snap.counts, turn: snap.turn };
+}
+function fly(b) {
+  const r = view.round; const prevCounts = snap.counts; const who = snap.turn; snap.counts = r.handCounts; snap.turn = r.playerIds[r.currentSeat];
+  if (calm.matches || document.hidden) return;
+  $$('.table [data-id]').forEach((e) => {
+    const from = b.at[e.dataset.id] || (e.dataset.hand ? b.stock : b.seats[who]); if (!from) return;
+    const to = e.getBoundingClientRect(); const dx = from.left + from.width / 2 - to.left - to.width / 2; const dy = from.top + from.height / 2 - to.top - to.height / 2;
+    if (Math.abs(dx) + Math.abs(dy) < 3) return;
+    const far = !b.at[e.dataset.id] || Math.abs(dy) > 40;
+    e.animate([{ transform: `translate(${dx}px,${dy}px) scale(${far ? from.width / to.width > 1.6 ? 1 : from.width / to.width : 1})`, zIndex: 9 }, { transform: 'none', zIndex: 9 }], { duration: far ? 340 : 180, easing: 'cubic-bezier(.2,.8,.25,1)' });
+  });
+  if (prevCounts && who && who !== view.you && r.handCounts[who] === prevCounts[who] + 1 && b.stock) {
+    const to = $(`.seat[data-pid="${who}"] .cnt`)?.getBoundingClientRect(); if (!to) return;
+    const g = document.createElement('i'); g.className = 'back ghost'; Object.assign(g.style, { left: `${b.stock.left}px`, top: `${b.stock.top}px`, width: `${b.stock.width}px`, height: `${b.stock.height}px` });
+    document.body.append(g); g.animate([{ transform: 'none' }, { transform: `translate(${to.left - b.stock.left}px,${to.top - b.stock.top}px) scale(.3)`, opacity: 0.6 }], { duration: 420, easing: 'cubic-bezier(.3,.7,.3,1)' }).onfinish = () => g.remove();
+  }
+}
+
+// ---------- ป้ายแต้ม ----------
+const flashQ = []; let flashing = false;
+function flash(e) { flashQ.push(e); if (!flashing) nextFlash(); }
+function nextFlash() {
+  const e = flashQ.shift(); const el = $('#flash'); if (!e || !view?.round) { flashing = false; el.className = ''; return; }
+  flashing = true; const d = deltas(e); const main = d.find((q) => q.id === e.by) || d[0]; const me = d.find((q) => q.id === view.you && q.id !== main.id);
+  el.innerHTML = `<b>${nameOf(e.by)} ${esc(evName(e))}</b><span class="${tone(main.amount)}">${sign(main.amount)}</span>${me?.amount ? `<em>คุณ ${sign(me.amount)}</em>` : ''}`;
+  el.className = `on ${tint(e.by)}`; setTimeout(() => { el.className = ''; setTimeout(nextFlash, 160); }, flashQ.length > 1 ? 1100 : 1900);
+}
+
+// ---------- กระดาษจดแต้ม ----------
+function scoreHtml() {
+  const evs = (view.round?.events || []).slice().reverse();
+  return `<h2>กระดาษจดแต้ม</h2><table class="tally"><thead><tr><th>ในวง</th><th>แต้ม</th><th>เงิน</th></tr></thead><tbody>${view.players.map((p) => { const t = liveTotal(p.id); return `<tr><th>${ava(p.id)}${nameOf(p.id)}</th><td class="${tone(t)}">${sign(t)}</td><td class="${tone(t)}">${baht(t * view.moneyRate)}</td></tr>`; }).join('')}</tbody></table>
+    <h3>ที่มาในรอบนี้</h3>${evs.length ? `<ol class="evs">${evs.map((e) => `<li><span><b>${nameOf(e.by)}</b> ${esc(evName(e))}</span><span class="dl">${deltas(e).filter((d) => d.amount).map((d) => `<span class="${tone(d.amount)}">${nameOf(d.id)} ${sign(d.amount)}</span>`).join('')}</span></li>`).join('')}</ol>` : '<p class="note">ยังไม่มีใครได้หรือเสียแต้ม</p>'}`;
+}
+
+// ---------- สรุปรอบ / จบแมตช์ ----------
+function summary() {
+  screen = 'summary'; const s = view.lastSummary; const host = view.you === view.hostId; const win = s.rows.find((x) => x.playerId === s.winnerId);
+  const last = view.round.events.find((e) => /KNOCK|STOCK/.test(e.type));
+  app.innerHTML = `<main class="sum mat"><section class="paper">${sndBtn()}<h1>${nameOf(win.playerId)} ${last ? esc(evName(last)) : 'ชนะ'}</h1>
+    <ol class="rows">${s.rows.slice().sort((a, b) => b.roundScore - a.roundScore).map((x) => `<li class="${x.playerId === s.winnerId ? 'win' : ''}">${ava(x.playerId)}<span class="nm">${nameOf(x.playerId)}</span><b class="big ${tone(x.roundScore)}">${sign(x.roundScore)}</b>
+      <span class="why">${x.breakdown.map((q) => `<span>${esc(evName(q))} <i class="${tone(q.amount)}">${sign(q.amount)}</i></span>`).join('') || '<span>ไม่มีรายการ</span>'}</span><span class="tot">รวม ${sign(x.totalScore)} <i class="${tone(x.money)}">${baht(x.money)}</i></span></li>`).join('')}</ol>
+    ${host ? '<div class="row"><button class="btn go" data-do="next">แจกรอบต่อไป</button><button class="btn" data-do="end">จบแมตช์ คิดเงิน</button></div>' : '<p class="waitline">รอเจ้าของห้องแจกรอบต่อไป</p>'}</section></main>`;
+}
+function match() {
+  screen = 'match'; const rows = view.finalSummary.slice().sort((a, b) => b.totalScore - a.totalScore); const pay = settle(rows); const host = view.you === view.hostId;
+  app.innerHTML = `<main class="sum fin mat"><section class="paper">${sndBtn()}<h1>คิดเงินจบแมตช์</h1><ol class="rows">${rows.map((x, i) => `<li class="${i === 0 ? 'win' : ''}">${ava(x.playerId)}<span class="nm">${nameOf(x.playerId)}${P(x.playerId)?.connected === false ? '<small class="off">หลุดอยู่</small>' : ''}</span><b class="big ${tone(x.money)}">${baht(x.money)}</b><span class="tot">${sign(x.totalScore)} คะแนน</span></li>`).join('')}</ol></section>
+    <section class="paper"><h2>ใครจ่ายใคร</h2>${pay.length ? `<ul class="pay">${pay.map((p) => `<li>${ava(p.from)}<span>${nameOf(p.from)} จ่าย ${nameOf(p.to)}</span><b>${p.amount}฿</b></li>`).join('')}</ul>` : '<p class="note">เสมอกันหมด ไม่ต้องจ่าย</p>'}
+    <p class="note">แอปแค่จดยอดให้ ไม่มีการโอนเงินในนี้</p><button class="btn go" data-do="copysum">คัดลอกสรุปไปส่งในแชท</button><div class="row">${host ? '<button class="btn" data-do="again">เล่นแมตช์ใหม่</button>' : ''}<button class="btn" data-do="leave">ออกจากห้อง</button></div></section></main>`;
+}
+const sumText = () => { const raw = (id) => P(id)?.name ?? 'ผู้เล่น'; const rows = view.finalSummary.slice().sort((a, b) => b.money - a.money); return `สรุปดัมมี่ ห้อง ${view.code}\n${rows.map((x) => `${x.name} ${baht(x.money)}`).join('\n')}\n\n${settle(rows).map((p) => `${raw(p.from)} จ่าย ${raw(p.to)} ${p.amount}฿`).join('\n')}`; };
+
+// ---------- แผ่นเลื่อน ----------
+function openSheet(title, html, cls = '') { sheet.className = cls; sheet.innerHTML = `<div class="sh"><header><h2>${title}</h2>${clock && isTurn(view) ? RING : ''}<button class="ib" data-do="close" aria-label="ปิด">✕</button></header><div class="body">${html}</div></div>`; if (!sheet.open) sheet.showModal(); }
+function closeSheet() { if (sheet.open) sheet.close(); }
+sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
+function pickSheet(only) {
+  const all = pickOptions(view.round); const opts = only == null ? all : all.filter((o) => o.i === only);
+  if (!opts.length) { toast(only == null ? 'ตอนนี้ยังไม่มีใบในกองที่เกิดได้' : 'ใบนี้ยังเข้าชุดกับไพ่ในมือไม่ได้'); return; }
+  openSheet(only == null ? (opts.every((o) => o.meld) ? 'ฝากใบไหน' : 'เกิดแบบไหน') : 'ใช้ใบนี้ทำอะไร', `<div class="opts">${opts.map((o) => { const k = all.indexOf(o);
+    return `<button type="button" class="opt" data-opt="${k}"><span class="ot"><b>${o.meld ? 'ฝาก' : `เกิด${isValidSet(o.cards) ? 'ตอง' : 'เรียง'}ด้วย`} ${o.target.rank}${GLYPH[o.target.suit]}\uFE0E${o.meld ? ` เข้าชุดของ${nameOf(o.meld.ownerId)}` : ''}</b>${o.head ? '<i class="tag">เกิดหัว +3</i>' : ''}${o.speto ? '<i class="tag">สเปโต +3</i>' : ''}</span>
+      ${mini(o.meld ? tidy([...meldCards(o.meld), o.target]) : tidy(o.cards), o.target.id)}<span class="gain">${o.gain.length ? `ติดมาเข้ามืออีก ${o.gain.length} ใบ ${mini(o.gain)}` : 'ไม่มีไพ่ติดมา'}</span></button>`; }).join('')}</div>`, 'pick');
+}
+const RULES = [['เป้าหมาย', 'ลงไพ่ให้หมดมือจนเหลือ 1 ใบ แล้วกดน็อค'], ['ตาหนึ่งทำอะไร', 'จั่วหรือเกิดจากกองทิ้ง ลงชุดหรือฝากเพิ่มได้ แล้วทิ้ง 1 ใบ'], ['ตอง', 'เลขเดียวกันต่างดอก 3 ใบขึ้นไป'], ['เรียง', 'ดอกเดียวกันเลขติดกัน 3 ใบขึ้นไป โดย A สูงสุด ใช้ A-2-3 ไม่ได้'],
+  ['เกิด', 'เอาใบจากกองทิ้งมาลงเป็นตองหรือเรียงกับไพ่ในมือทันที ใบที่ทับอยู่ด้านบนติดมาเข้ามือ'], ['เกิดครั้งแรก', 'ต้องใช้ใบจากกองทิ้ง เว้นแต่ลงหมดมือได้ในตานั้น'], ['ฝาก', 'เกิดแล้วจึงเอาไพ่ไปต่อชุดบนโต๊ะได้ ทั้งของตัวเองและของเพื่อน'], ['ไพ่หัว', 'ใบที่มีมงกุฎ เอาไปเกิดได้ +3'], ['สเปโต', '2♣ กับ Q♠ เกิดได้ +3 แต่ถือค้างจนจบรอบเสีย 3'],
+  ['ทิ้งดัมมี่ / ทิ้งเต็ม', 'ทิ้งใบที่ฝากได้ หรือทำให้กองทิ้งเป็นชุด เสีย 3'], ['โง่', 'ทิ้งแล้วคนถัดไปเอาใบนั้นไปใช้แล้วน็อค จ่ายแทนทั้งวงและวนทิศกลับ'], ['น็อคมืด / น็อคสี', 'น็อคโดยไม่เคยเกิดมาก่อน หรือไพ่ดอกเดียวล้วน คูณ 2 ทำได้ทั้งคู่คูณ 4'], ['หมดเวลา', 'ระบบจั่วให้แล้วทิ้ง 1 ใบ เลือกใบที่ไม่เสียแต้มและไม่แตกชุดก่อน หมดเวลา 2 ตาติดกัน ตาต่อไปเหลือ 10 วินาทีจนกว่าจะกลับมาเล่นเอง']];
+const rulesSheet = () => openSheet('กติกาย่อ', `<dl class="rules">${RULES.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`);
+const sw = (k, t, d) => `<label class="sw"><span><b>${t}</b><small>${d}</small></span><input type="checkbox" role="switch" data-pref="${k}" ${prefs[k] ? 'checked' : ''}></label>`;
+function menuSheet() {
+  const host = view.you === view.hostId;
+  openSheet(`ห้อง ${view.code}`, `${sw('assist', 'ตัวช่วยเล่น', 'บอกใบที่เกิดได้ ชุดในมือ และเตือนก่อนทิ้งเสียแต้ม')}${sw('sound', 'เสียงประกอบ', 'เสียงไพ่ เสียงเตือนตาคุณ และนับถอยหลัง')}${sw('four', 'ไพ่ 4 สี', 'แยกสีทุกดอก มองง่ายขึ้นบนจอเล็ก')}<div class="stack"><button class="btn" data-do="rules">กติกาย่อ</button>${host ? '<button class="btn risk" data-do="askend">จบแมตช์ คิดเงินเลย</button>' : ''}</div>`);
+}
+sheet.addEventListener('change', (e) => { const k = e.target.dataset.pref; if (!k) return; setPref(k, e.target.checked); });
+function setPref(k, on) {
+  prefs[k] = on; try { localStorage.setItem('dummy-prefs', JSON.stringify(prefs)); } catch { /* ไม่เป็นไร */ }
+  document.body.classList.toggle('four', prefs.four);
+  if (k === 'assist') { sel = new Set(); toast(on ? 'เปิดตัวช่วยแล้ว' : 'ปิดตัวช่วยแล้ว เลือกไพ่เองทั้งหมด'); }
+  if (k === 'sound') { toast(on ? 'เปิดเสียงแล้ว' : 'ปิดเสียงแล้ว'); if (on) setTimeout(() => sfx('turn'), 60);
+    $$('[data-do=sound]').forEach((b) => { b.setAttribute('aria-checked', on); b.innerHTML = ico(on ? 'snd' : 'mute'); }); return; } // แก้เฉพาะปุ่ม ไม่วาดทั้งหน้าใหม่
+  draw();
+}
+
+// ---------- คลิกทั้งหมด ----------
+const link = () => `${location.origin}${location.pathname}?room=${view.code}`;
+async function copy(t, ok) {
+  try { await navigator.clipboard.writeText(t); toast(ok); } catch { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); const done = document.execCommand('copy'); a.remove(); toast(done ? ok : 'คัดลอกไม่ได้ ลองกดค้างที่ข้อความ'); }
+}
+const DO = {
+  draw: () => { if (view.round.phase === 'DRAW') act('DRAW_STOCK'); }, pass: () => act('PASS'), pick: () => (prefs.assist ? pickSheet() : pickSolo()), assist: () => setPref('assist', !prefs.assist), sound: () => setPref('sound', !prefs.sound), speto: () => act('SHOW_SPETO'),
+  meld: () => { const k = checkMeld(selected(), view.round); if (k.ok) act('MELD', { cardIds: selected().map((c) => c.id) }); else toast(k.why); },
+  layoff: () => { if (!prefs.assist) { toast('แตะชุดบนโต๊ะที่จะฝากใบนี้'); return; } const c = selected()[0]; const t = layoffTargets(c, view.round); if (t.length === 1) act('LAYOFF', { cardId: c.id, meldId: t[0].id }); else openSheet('ฝากเข้าชุดไหน', `<div class="opts">${t.map((m) => `<button type="button" class="opt" data-lay="${m.id}" data-c="${c.id}"><span class="ot"><b>ชุดของ${nameOf(m.ownerId)}</b></span>${mini(tidy([...meldCards(m), c]), c.id)}</button>`).join('')}</div>`, 'pick'); },
+  discard: () => act('DISCARD', { cardId: selected()[0].id }), knock: () => act('KNOCK', { faceDownCardId: view.round.yourHand[0].id }),
+  sort: () => { sort = { set: 'suit', suit: 'rank', rank: prefs.assist ? 'set' : 'suit', own: prefs.assist ? 'set' : 'suit' }[sortNow()]; draw(); },
+  menu: menuSheet, rules: rulesSheet, close: closeSheet, score: () => openSheet('แต้มในวง', scoreHtml(), 'tallys'),
+  start: () => send('room:start'), next: () => { reset(); send('round:next'); }, end: () => send('room:close'), again: () => { reset(); send('room:newMatch'); },
+  askend: () => openSheet('จบแมตช์ตอนนี้?', '<p>แต้มของรอบที่กำลังเล่นอยู่จะไม่ถูกนับ คิดเงินจากรอบที่จบแล้วเท่านั้น</p><div class="stack"><button class="btn risk" data-do="endnow">จบแมตช์</button><button class="btn" data-do="close">เล่นต่อ</button></div>'),
+  endnow: () => { closeSheet(); send('room:close'); },
+  leave: async () => { if (await send('room:leave')) toLobby(); },
+  gonewait: () => { closeSheet(); send('peer:resolve', { decision: 'wait' }); },
+  goneend: () => { closeSheet(); send('peer:resolve', { decision: 'end' }); },
+  copy: () => copy(link(), 'คัดลอกลิงก์แล้ว ส่งให้เพื่อนได้เลย'), copysum: () => copy(sumText(), 'คัดลอกสรุปแล้ว'),
+  share: async () => { if (navigator.share) { try { await navigator.share({ title: 'ดัมมี่ไทย', text: `มาเล่นดัมมี่กัน ห้อง ${view.code}`, url: link() }); return; } catch (e) { if (e.name === 'AbortError') return; } } DO.copy(); },
+};
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-do],[data-tab],[data-hand],[data-dig],button[data-mid],[data-grp],[data-opt],[data-lay]'); if (!t || t.disabled) return; const d = t.dataset;
+  if (d.do) DO[d.do](); else if (d.tab) { form.tab = d.tab; lobby(); $(`[data-tab="${d.tab}"]`).focus(); }
+  else if (d.hand) { if (drag.just) return; sel.has(d.hand) ? sel.delete(d.hand) : sel.add(d.hand); sfx('tap'); draw(); }
+  else if (d.dig) { const r = view.round; if (r.playerIds[r.currentSeat] !== view.you) toast('รอถึงตาคุณก่อน'); else if (r.phase !== 'DRAW') toast('เกิดจากกองได้ก่อนจั่วเท่านั้น'); else if (prefs.assist) pickSheet(+d.dig); else { const { id } = r.discard[+d.dig]; sel.has(id) ? sel.delete(id) : sel.add(id); draw(); } }
+  else if (d.opt) { const o = pickOptions(view.round)[+d.opt]; act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); }
+  else if (d.lay) act('LAYOFF', { cardId: d.c, meldId: d.lay });
+  else if (d.grp) { const g = d.grp.split(','); const on = g.every((id) => sel.has(id)) && sel.size === g.length; sel = new Set(on ? [] : g); draw(); }
+  else if (d.mid) layTo(selected()[0] || dug()[0], d.mid);
+});
+
+// ---------- ลากไพ่: จัดมือ / วางที่กอง = ทิ้ง / วางที่ชุด = ฝาก ----------
+const drag = { just: false };
+app.addEventListener('pointerdown', (e) => { const el = e.target.closest('[data-hand]'); if (!el || e.button) return; Object.assign(drag, { id: el.dataset.hand, el, x: e.clientX, y: e.clientY, pid: e.pointerId, ghost: null }); });
+addEventListener('pointermove', (e) => {
+  if (!drag.id || e.pointerId !== drag.pid) return;
+  if (!drag.ghost) {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 9) return;
+    if (!drag.el.isConnected) drag.el = $(`[data-hand="${drag.id}"]`); if (!drag.el) { drag.id = null; return; }
+    const b = drag.el.getBoundingClientRect(); drag.ghost = drag.el.cloneNode(true); drag.ghost.classList.add('drag'); drag.ghost.removeAttribute('data-hand'); Object.assign(drag.ghost.style, { width: `${b.width}px`, height: `${b.height}px` });
+    drag.ox = b.width / 2; drag.oy = b.height * 0.7; drag.ghost.style.setProperty('--cw', `${b.width}px`); document.body.append(drag.ghost); mark();
+  }
+  drag.el = $(`[data-hand="${drag.id}"]`) || drag.el; drag.el.classList.add('gone');
+  drag.ghost.style.transform = `translate(${e.clientX - drag.ox}px,${e.clientY - drag.oy}px)`;
+});
+// โต๊ะอาจวาดใหม่ระหว่างลาก (เพื่อนเล่นอยู่) จึงคำนวณจุดวางใหม่ทุกครั้งที่วาด
+function mark() {
+  const r = view.round; const c = r.yourHand.find((q) => q.id === drag.id); drag.can = []; if (!c || screen !== 'table') return;
+  if (r.allowedActions.includes('DISCARD')) $('.pile').classList.add('drop');
+  if (r.allowedActions.includes('LAYOFF')) drag.can = (prefs.assist ? layoffTargets(c, r) : r.melds).map((m) => m.id);
+  drag.can.forEach((id) => $(`[data-mid="${id}"]`)?.classList.add('drop')); $(`[data-hand="${drag.id}"]`)?.classList.add('gone');
+}
+function endDrag(e) {
+  if (!drag.id || e.pointerId !== drag.pid) return; const { id, ghost, can = [] } = drag; drag.id = null; if (!ghost) return;
+  ghost.remove(); drag.ghost = null; drag.just = true; setTimeout(() => { drag.just = false; }, 60); if (screen !== 'table') return; $$('.drop').forEach((x) => x.classList.remove('drop')); $$('.gone').forEach((x) => x.classList.remove('gone'));
+  if (e.type === 'pointercancel') { draw(); return; }
+  const under = document.elementFromPoint(e.clientX, e.clientY); const mid = under?.closest('[data-mid]')?.dataset.mid; const r = view.round;
+  if (mid && can.includes(mid)) { draw(); layTo(r.yourHand.find((q) => q.id === id), mid); return; }
+  if (under?.closest('.pile') && r.allowedActions.includes('DISCARD')) { act('DISCARD', { cardId: id }); return; }
+  const h = under?.closest('.hand'); if (h) { const c = under.closest('[data-hand]'); hand(); order = order.filter((x) => x !== id);
+    if (c && c.dataset.hand !== id) { const b = c.getBoundingClientRect(); order.splice(order.indexOf(c.dataset.hand) + (e.clientX > b.left + b.width * 0.35 ? 1 : 0), 0, id); } else if (!c) order.push(id); else order = view.round.yourHand.map((q) => q.id); sort = 'own'; }
+  draw();
+}
+addEventListener('pointerup', endDrag); addEventListener('pointercancel', endDrag);
+
+// ---------- วาด ----------
+function reset() { sel = new Set(); seen = 0; sort = 'set'; order = []; snap.counts = snap.turn = null; reveal = null; clearTimeout(revealTimer); flashQ.length = 0; closeSheet(); }
+function toLobby() { Net.session.clear(); view = null; asked = new Set(); reset(); lobby(); lockNet(); }
+function draw() { render(); lockNet(); paintClock(); }
+function render() {
+  if (!view) return lobby();
+  if (view.status === 'WAITING') return waiting();
+  if (view.status === 'FINISHED') return match();
+  if (view.awaitingNextRound && reveal !== 'on') return summary();
+  table(); if (drag.ghost) mark();
+}
+// ถ้าวาดใหม่ตอนนิ้วกำลังกดอยู่ ปุ่มใต้นิ้วจะถูกเปลี่ยนตัวแล้วการแตะหาย จึงรอให้ยกนิ้วก่อน
+let pressing = false; let dirty = false;
+addEventListener('pointerdown', () => { pressing = true; }, true);
+const lift = () => setTimeout(() => { pressing = false; if (dirty) { dirty = false; draw(); } }, 50);
+addEventListener('pointerup', lift, true); addEventListener('pointercancel', lift, true);
+const refresh = () => { if (pressing && !drag.ghost) dirty = true; else draw(); };
+// ---------- นาฬิกาต่อตา ----------
+// เซิร์ฟเวอร์เป็นคนตัดสินว่าหมดเวลา ที่นี่แค่นับให้เห็น · เร่ง 2 ขั้น: 10 วิ = เตือน, 5 วิ = เร่ง
+let clock = null; let spoke = ''; let gaveUp = false; let lastLevel = '';
+const RING = '<span class="ring" role="timer" aria-label="เวลาที่เหลือ"><b data-clk></b></span>';
+const leftMs = () => (clock ? Math.max(0, clock.end - performance.now()) : 0);
+const level = () => { if (!clock || screen === 'summary' || view?.awaitingNextRound) return ''; const s = Math.ceil(leftMs() / 1000); return s <= 5 ? 'rush' : s <= 10 ? 'warn' : ''; };
+function setClock(v) {
+  const c = v.turnClock; const key = c ? `${v.round.headId}${v.round.turnNo}` : '';
+  if (!c) { clock = null; return; }
+  if (clock?.key !== key) { gaveUp = false; spoke = ''; }
+  clock = { key, total: c.seconds * 1000, end: performance.now() + c.leftMs };
+}
+// ใบที่จะหลุดมือถ้าหมดเวลา: เลือกค้างไว้ใบเดียวและไม่เสียแต้ม = ใบนั้น, ไม่งั้นใช้เกณฑ์เดียวกับเซิร์ฟเวอร์
+const held = () => { const s = selected(); return s.length === 1 && view.round.allowedActions.includes('DISCARD') && view.round.yourHand.length > 1 && !discardRisk(s[0], view.round).cost ? s[0].id : null; };
+function autoCard() { const r = view.round; if (r.phase !== 'ACTION') return null; const [a, p] = timeoutMove(r); return a === 'DISCARD' ? held() ?? p.cardId : null; }
+const cardName = (id) => `${id.slice(1)}${GLYPH[id[0]]}\uFE0E`;
+function hurry(hint) {
+  if (!level() || !isTurn(view) || sel.size > 1 || (sel.size === 1 && !held())) return hint;
+  const r = view.round; const [a, p] = timeoutMove(r);
+  return `หมดเวลาจะ${{ PASS: 'ผ่านให้ จบรอบ', DRAW_STOCK: 'จั่วและทิ้งให้', KNOCK: 'น็อคให้', MELD: 'ลงต่อและน็อคให้', LAYOFF: 'ลงต่อและน็อคให้', DISCARD: `ทิ้ง ${cardName(held() ?? p.cardId ?? '')} ให้` }[a]}`;
+}
+function paintClock() {
+  const lv = level(); const mine = !!clock && isTurn(view) && screen === 'table' && !view.awaitingNextRound; const left = leftMs(); const s = clock ? Math.min(Math.ceil(left / 1000), clock.total / 1000) : 0;
+  document.body.dataset.rush = lv && screen === 'table' ? `${mine ? 'me' : 'they'} ${lv}` : '';
+  if (!clock) { lastLevel = ''; return; }
+  const t = Math.min(1, left / clock.total).toFixed(3);
+  $$('[data-clk]').forEach((e) => { if (e.textContent !== String(s)) e.textContent = s; }); $$('.ring,.drain').forEach((e) => e.style.setProperty('--t', t));
+  if (!mine) { lastLevel = ''; return; }
+  if (lv !== lastLevel) { lastLevel = lv; refresh(); if (lv === 'warn') $('#say').textContent = `เหลือ ${s} วินาที`; }
+  if (lv && s > 0 && spoke !== `${clock.key}:${s}`) { // วินาทีละครั้ง
+    spoke = `${clock.key}:${s}`; sfx(s <= 3 ? 'last' : s <= 5 ? 'tock' : 'tick');
+    if (s <= 5) { navigator.vibrate?.(s <= 3 ? [35, 60, 35] : 35); const b = $('#count'); b.textContent = s; if (!calm.matches) b.animate([{ scale: 1.5, opacity: 0 }, { scale: 1, opacity: 1, offset: 0.18 }, { scale: 0.96, opacity: 0.85 }], { duration: 900, easing: 'cubic-bezier(.2,.8,.25,1)' }); }
+  }
+  if (!left && !gaveUp) { gaveUp = true; const id = view.round.phase === 'ACTION' && held(); if (id) { act('DISCARD', { cardId: id }); toast(`หมดเวลา ทิ้ง ${cardName(id)} ที่เลือกไว้`); sfx('timeout'); } }
+}
+setInterval(paintClock, 100);
+function autoNews(prev, v) { // บอกทั้งวงว่าใครหมดเวลาและระบบทำอะไรให้
+  const a = v.lastAuto; if (!a || !prev || prev.lastAuto?.seq === a.seq) return; const me = a.by === v.you;
+  const what = a.action === 'KNOCK' ? 'น็อค' : a.action === 'PASS' ? 'ผ่าน' : a.cardId ? `ทิ้ง ${cardName(a.cardId)}` : 'เล่น';
+  toast(`${me ? '' : `${P(a.by)?.name ?? 'เพื่อน'} `}หมดเวลา ระบบ${what}ให้แล้ว${me && a.count >= 2 && v.settings.turnSeconds > 10 ? ' ตาหน้าเหลือ 10 วิ จนกว่าจะเล่นเอง' : ''}`);
+  if (me) { sfx('timeout'); sel = new Set(); }
+}
+// ---------- เน็ตเราหลุด ----------
+const NEEDS_NET = ['draw', 'pass', 'pick', 'meld', 'layoff', 'discard', 'knock', 'speto', 'start', 'next', 'end', 'again', 'leave', 'endnow', 'gonewait', 'goneend'];
+function lockNet() {
+  $('#net').hidden = !offline || screen === 'table'; // บนโต๊ะใช้แถบใต้แถบบนแทน
+  if (offline) $$(NEEDS_NET.map((d) => `[data-do="${d}"]`).join()).forEach((b) => { b.disabled = true; });
+}
+function setOffline(on) {
+  if (offline === on) return; offline = on;
+  if (!on) $$('button:disabled', sheet).forEach((b) => { b.disabled = false; }); // แผ่นที่เปิดค้างไว้ไม่ถูกวาดใหม่
+  if (on && sheet.classList.contains('pick')) closeSheet();
+  if (view) draw(); else lockNet(); // ล็อบบี้ไม่ต้องวาดใหม่ (กำลังพิมพ์อยู่)
+}
+async function onConnect() {
+  const s = Net.session.load();
+  if (s) {
+    const r = await Net.emit('room:rejoin', s);
+    if (r.offline) return; // หลุดอีก รอรอบต่อไป
+    if (!r.ok) { toLobby(); toast('ห้องนี้ปิดไปแล้ว'); }
+  }
+  setOffline(false);
+}
+Net.on('connect', onConnect);
+Net.on('disconnect', () => setOffline(true));
+Net.on('connect_error', () => setOffline(true));
+
+// ---------- เพื่อนหลุดเกินเวลา (เฉพาะเจ้าของห้อง) + โอนสิทธิ์ ----------
+// อ่านจาก state ทุกครั้ง เจ้าของใหม่และเจ้าของที่รีเฟรชจึงเห็นแผ่นเหมือนกัน
+function syncGone() {
+  const { names, ids, fresh } = goneState(view, asked); asked = ids;
+  const open = sheet.open && sheet.classList.contains('peergone');
+  if (!names.length) { if (open) closeSheet(); return; }
+  const title = `${names.map(esc).join(', ')} หลุดไปแล้ว`;
+  if (!fresh && !(open && title !== goneTitle)) return;
+  goneTitle = title;
+  openSheet(title, '<p>รอให้เพื่อนกลับมา หรือจบแมตช์แล้วคิดเงินจากรอบที่จบแล้ว</p><div class="stack"><button class="btn go" data-do="gonewait">รอต่อ</button><button class="btn risk" data-do="goneend">จบแมตช์</button></div>', 'peergone');
+  lockNet();
+}
+let hostMark = ''; try { hostMark = sessionStorage.getItem('dummy-host') || ''; } catch { /* ใช้ค่าในหน่วยความจำ */ }
+function hostNews(v) {
+  const { mark, text } = hostNotice(hostMark, v); hostMark = mark;
+  try { sessionStorage.setItem('dummy-host', mark); } catch { /* ไม่เป็นไร */ }
+  if (text) toast(text);
+}
+
+Net.on('room:update', (v) => {
+  // รอบใหม่ / เปลี่ยนสถานะห้อง → ล้างของที่เลือกและตัวนับของรอบเก่า
+  if (view && (view.status !== v.status || (view.awaitingNextRound && !v.awaitingNextRound))) reset();
+  const wasTable = screen === 'table'; const prev = view; view = v; if (sheet.classList.contains('pick')) closeSheet();
+  const r = v.round; sel = new Set([...sel].filter((id) => r && [...r.yourHand, ...(r.phase === 'DRAW' ? r.discard : [])].some((c) => c.id === id)));
+  if (r) { if (wasTable) r.events.slice(seen).forEach(flash); seen = r.events.length; }
+  if (v.awaitingNextRound && wasTable && !reveal) { reveal = 'on'; revealTimer = setTimeout(() => { reveal = 'done'; if (view?.awaitingNextRound) draw(); }, Math.min(5200, 1500 + flashQ.length * 1200)); }
+  const myTurn = r && r.playerIds[r.currentSeat] === v.you; const was = prev?.round && prev.round.playerIds[prev.round.currentSeat] === v.you;
+  if (myTurn && !was && wasTable && !v.awaitingNextRound) navigator.vibrate?.(30);
+  setClock(v); cues(prev, v).forEach(([n, d]) => { if (!document.hidden || n === 'turn') sfx(n, d); });
+  refresh(); if (sheet.open && sheet.classList.contains('tallys')) $('.body', sheet).innerHTML = scoreHtml();
+  syncGone(); hostNews(v); autoNews(prev, v); // ข้อความต้องมาหลังแผ่น จะได้อยู่เหนือแผ่น
+});
+let rz; let size = ''; new ResizeObserver(() => { const now = `${app.clientWidth}x${innerHeight}`; if (now === size) return; size = now; cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { if (screen === 'table') draw(); }); }).observe(document.documentElement);
+document.fonts?.ready.then(() => { if (screen === 'table') draw(); });
+// ฟอนต์ที่เพิ่งโหลดตอนใช้ครั้งแรกทำให้ความสูงเปลี่ยน ต้องจัดขนาดไพ่ใหม่
+document.fonts?.addEventListener('loadingdone', () => { if (screen === 'table') refresh(); });
+
+// ---------- เริ่ม ----------
+const invited = new URLSearchParams(location.search).get('room');
+if (invited) form = { ...form, tab: 'join', code: invited.trim().toUpperCase().slice(0, 4) };
+lobby();

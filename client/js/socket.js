@@ -1,23 +1,37 @@
-// socket.js — เชื่อม Socket.IO + helper ส่ง event (callback → promise) + เก็บ session ไว้ reconnect
-/* global io */
-const Net = (() => {
-  // ไม่ระบุ transports → Socket.IO negotiate เอง (polling ก่อน แล้ว upgrade เป็น websocket ถ้าโฮสต์รองรับ)
-  // ทำให้ใช้ได้ทุกโฮสต์ รวม free tier ที่ไม่เปิด websocket native (จะใช้ long-polling แทน)
-  const socket = io();
-  const SKEY = 'dummy.session'; // { code, token }
+// socket.js — ต่อ Socket.IO จริง: emit() -> Promise<{ok,error,...}> + on() + จำ session ไว้กลับเข้าห้อง
+export const SESSION_KEY = 'dummy.session'; // { code, token }
+export const OFFLINE_ERROR = 'เน็ตหลุด กำลังต่อใหม่';
+const ACK_TIMEOUT = 8000;
 
-  // ส่ง event แบบรอผลลัพธ์ (server ตอบ {ok,error,...})
-  function emit(event, payload) {
-    return new Promise((resolve) => socket.emit(event, payload, resolve));
+export function createNet(socket, storage) {
+  let mine = null; // ของแท็บนี้: แท็บอื่นเขียนทับ storage หรือ storage ใช้ไม่ได้ ก็ยังกลับห้องเดิมถูก
+  const session = {
+    load() {
+      if (mine) return mine;
+      try {
+        const s = JSON.parse(storage.getItem(SESSION_KEY));
+        return s?.code && s?.token ? s : null;
+      } catch { return null; }
+    },
+    save(code, token) {
+      mine = { code, token };
+      try { storage.setItem(SESSION_KEY, JSON.stringify({ code, token })); } catch { /* โหมดส่วนตัว: เล่นได้ แค่กลับเข้าห้องเองไม่ได้ */ }
+    },
+    clear() {
+      mine = null;
+      try { storage.removeItem(SESSION_KEY); } catch { /* ไม่เป็นไร */ }
+    },
+  };
+
+  // ไม่ฝากคำสั่งค้างคิวตอนเน็ตหลุด (ไม่งั้นจะไปเล่นเองตอนต่อติดด้วยข้อมูลเก่า)
+  function emit(event, payload = {}) {
+    if (!socket.connected) return Promise.resolve({ ok: false, error: OFFLINE_ERROR, offline: true });
+    return new Promise((resolve) => {
+      socket.timeout(ACK_TIMEOUT).emit(event, payload, (err, res) => {
+        resolve(err || !res ? { ok: false, error: 'เซิร์ฟเวอร์ไม่ตอบ ลองใหม่อีกที', offline: true } : res);
+      });
+    });
   }
 
-  function saveSession(code, token) {
-    localStorage.setItem(SKEY, JSON.stringify({ code, token }));
-  }
-  function loadSession() {
-    try { return JSON.parse(localStorage.getItem(SKEY)); } catch { return null; }
-  }
-  function clearSession() { localStorage.removeItem(SKEY); }
-
-  return { socket, emit, on: (...a) => socket.on(...a), saveSession, loadSession, clearSession };
-})();
+  return { emit, session, on: (event, fn) => socket.on(event, fn) };
+}

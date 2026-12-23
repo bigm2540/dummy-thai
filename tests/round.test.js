@@ -2,11 +2,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  startRound, drawStock, pickDiscard, meld, layoff, discard, knock, allowedActions, totals, showSpeto,
+  startRound as dealRound, drawStock, pickDiscard, meld, layoff, discard, knock, allowedActions, totals, showSpeto,
   passTurn, nextDealerSeat,
 } from '../server/game/round.js';
 import { getPlayerView } from '../server/game/playerView.js';
 import { isZeroSum } from '../server/game/scoring.js';
+import { buildDeck } from '../server/game/deck.js';
+
+// แจกไพ่ตายตัว (สำรับไม่สับ) — สำรับสุ่มทำให้บางรอบใบหัว/สเปโตไปชนกับสิ่งที่เทสตั้งไว้
+const startRound = (opts) => dealRound({ deck: buildDeck(), ...opts });
 
 const c = (id) => ({ id, suit: id[0], rank: id.slice(1) });
 const cs = (...a) => a.map(c);
@@ -34,12 +38,12 @@ test('drawStock: จั่วแล้วมือ +1, ไป ACTION; ผิด�
 test('meld: เกิดชุดถูก → ลงโต๊ะ + hasMelded; ชุดผิด → error', () => {
   const s = startRound({ playerIds: P });
   drawStock(s, 'A');
-  s.hands.A = cs('S7', 'H7', 'D7', 'C2', 'H2', 'D2', 'SK', 'S9');
+  s.hands.A = cs('S7', 'H7', 'D7', 'C2', 'H2', 'D2', 'SK', 'C7');
   meld(s, 'A', ['S7', 'H7', 'D7']);
   assert.equal(s.melds.length, 1);
   assert.ok(s.playerStates.A.hasMelded);
   assert.equal(s.hands.A.length, 5);
-  assert.throws(() => meld(s, 'A', ['SK', 'S9']), /ไม่ถูกกติกา/);
+  assert.throws(() => meld(s, 'A', ['SK', 'C7']), /ไม่ถูกกติกา/);
 });
 
 test('meld สเปโต → ได้โบนัส SPETO_MELD (+3/−1)', () => {
@@ -221,11 +225,11 @@ test('layoff สเปโต ไม่ยิง SPETO_MELD (ต้องเป�
 test('กฎเปิด: จั่วแล้วเกิดจากมือ (เปิดครั้งแรก) → ทิ้งไม่ได้ (ต้องน็อค)', () => {
   const s = startRound({ playerIds: P });
   drawStock(s, 'A');
-  s.hands.A = cs('S7', 'H7', 'D7', 'SK', 'S9'); // ยังไม่เคยเปิด
+  s.hands.A = cs('S7', 'H7', 'D7', 'SK', 'C7'); // ยังไม่เคยเปิด (C7 ฝากต่อได้ → ยังไปถึงน็อค)
   meld(s, 'A', ['S7', 'H7', 'D7']);             // เปิดจากมือ
   assert.equal(s.playerStates.A.openedFromHand, true);
   assert.ok(!allowedActions(s, 'A').includes('DISCARD')); // ห้ามทิ้ง
-  assert.throws(() => discard(s, 'A', 'SK'), /เปิดครั้งแรกต้องเก็บกอง/);
+  assert.throws(() => discard(s, 'A', 'SK'), /เกิดครั้งแรกจากมือแล้ว/);
 });
 
 test('กฎเปิด: เปิดด้วยเก็บกอง → ทิ้งได้ปกติ (ไม่ติด flag)', () => {

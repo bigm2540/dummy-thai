@@ -3,7 +3,7 @@
 // หมายเหตุ: เก็บกอง/เกิดหัว/บทลงโทษการทิ้ง(ปี้/โง่/ทิ้งดัมมี่-เต็ม)/วนทิศ = M4b
 
 import { buildDeck, shuffle, deal } from './deck.js';
-import { isValidSet, isValidRun, isValidMeld, canLayOff, digDiscard } from './meld.js';
+import { isValidSet, isValidRun, isValidMeld, canLayOff, digDiscard, finishStep } from './meld.js';
 import { isSpeto, RANK_ORDER, SPETO_IDS } from './constants.js';
 import * as score from './scoring.js';
 
@@ -41,6 +41,7 @@ function advanceTurn(s) {
   s.currentSeat = ((s.currentSeat + s.direction) % n + n) % n;
   s.turnNo += 1;
   s.phase = 'DRAW';
+  s.drawnId = null;
 }
 
 // คะแนนสะสมในรอบ (รวมทุก event)
@@ -77,6 +78,7 @@ export function startRound({ playerIds, dealerSeat = 0, direction = 1, config = 
     headMelded: false, // เกิดหัวได้ครั้งเดียวต่อรอบ
     discardInfo: {},   // { [cardId]: { by, turnNo } } — ใครทิ้ง/ตาไหน (สำหรับปี้/โง่) ไพ่หัวไม่นับ
     foolPickup: null,  // { knocker, turnNo, fool } — มีคนเก็บกองทิ้งสดตาที่แล้ว (ถ้าน็อคตานี้ = โง่)
+    drawnId: null,     // ใบที่เพิ่งจั่วในตานี้ (หมดเวลา = ระบบทิ้งใบนี้ก่อน)
     lastTurn: false,   // ตาสุดท้าย (กองจั่วหมด) — จั่วไม่ได้ เก็บกอง+น็อคเท่านั้น
     hands,
     playerStates,
@@ -93,9 +95,11 @@ export function drawStock(s, pid) {
   requirePhase(s, 'DRAW');
   s.playerStates[pid].hasPlayed = true; // เริ่มเล่นตาตัวเอง → หมดสิทธิ์โชว์สเปโต
   if (s.stock.length === 0) {
-    throw new Error('กองจั่วหมด — ตาสุดท้าย จั่วไม่ได้ (เก็บกองแล้วน็อค หรือผ่าน)');
+    throw new Error('กองจั่วหมด — ตาสุดท้าย จั่วไม่ได้ (เกิดจากกองแล้วน็อค หรือผ่าน)');
   }
-  s.hands[pid].push(s.stock.shift());
+  const card = s.stock.shift();
+  s.hands[pid].push(card);
+  s.drawnId = card.id;
   s.phase = 'ACTION';
   return s;
 }
@@ -150,7 +154,7 @@ export function pickDiscard(s, pid, targetIndex, plan = {}) {
     m.cards.push({ card: target, placedBy: pid });
     applyLayoffBonuses(s, pid, m, target); // เกิดหัว(ฝาก)/ฝากสเปโต — ไม่ใช่เกิดสเปโต
   } else {
-    throw new Error('เก็บกองต้องระบุว่าจะเอาใบเป้าหมายไปเกิดหรือฝาก');
+    throw new Error('ต้องระบุว่าจะเอาใบจากกองไปเกิดหรือฝาก');
   }
 
   // บันทึก "เก็บกองทิ้งสด" — ใบบนสุดถูกทิ้งตาที่แล้ว → ถ้าน็อคตานี้ คนทิ้งใบนั้น = โง่
@@ -269,6 +273,15 @@ export function meld(s, pid, cardIds) {
     throw new Error('ต้องเหลือใบปิดอย่างน้อย 1 ใบ — ถ้าจะลงหมดให้น็อค');
   }
   const openingFromHand = !s.playerStates[pid].hasMelded; // ครั้งแรกของคนนี้ + ลงจากมือ
+  // กันเกมค้าง: เปิดจากมือแล้วทิ้งไม่ได้ → ทุกก้าวต้องยังไปต่อจนน็อคได้ (เช็กก่อนแก้ state)
+  if (openingFromHand || s.playerStates[pid].openedFromHand) {
+    const rest = s.hands[pid].filter((c) => !cardIds.includes(c.id));
+    if (!finishStep(rest, [...s.melds, cards])) {
+      throw new Error(openingFromHand
+        ? 'เกิดครั้งแรกต้องใช้ใบจากกองทิ้ง เว้นแต่ลงหมดมือได้ในตานี้'
+        : 'ลงชุดนี้แล้วจะน็อคไม่ได้');
+    }
+  }
   takeFromHand(s, pid, cardIds);
   const m = placeMeld(s, pid, cards);
   // กฎ: เปิดครั้งแรกต้องเก็บกอง/หัว — เปิดจากมือได้เฉพาะถ้าจะน็อคมืดตานี้ (ตั้ง flag, บล็อกตอนทิ้ง)
@@ -288,6 +301,14 @@ export function layoff(s, pid, cardId, meldId) {
   if (!canLayOff(card, m.cards.map((mc) => mc.card))) throw new Error('ฝากเข้าชุดนี้ไม่ได้');
   if (s.hands[pid].length <= 1) {
     throw new Error('ต้องเหลือใบปิดอย่างน้อย 1 ใบ — ถ้าจะลงหมดให้น็อค');
+  }
+  if (s.playerStates[pid].openedFromHand) { // กันเกมค้าง แบบเดียวกับ meld()
+    const rest = s.hands[pid].filter((c) => c.id !== cardId);
+    const table = s.melds.map((x) => {
+      const inMeld = x.cards.map((mc) => mc.card);
+      return x === m ? [...inMeld, card] : inMeld;
+    });
+    if (!finishStep(rest, table)) throw new Error('ฝากใบนี้แล้วจะน็อคไม่ได้');
   }
   takeFromHand(s, pid, [cardId]);
   m.cards.push({ card, placedBy: pid });
@@ -325,7 +346,7 @@ export function discard(s, pid, cardId) {
   requireTurn(s, pid);
   requirePhase(s, 'ACTION');
   if (s.playerStates[pid].openedFromHand) {
-    throw new Error('เปิดครั้งแรกต้องเก็บกองทิ้ง/หัว — จั่วแล้วลงจากมือได้เฉพาะถ้าน็อคมืด (ต้องน็อคตานี้)');
+    throw new Error('เกิดครั้งแรกจากมือแล้ว ต้องลงต่อให้น็อคในตานี้ ทิ้งไม่ได้');
   }
   if (s.hands[pid].length <= 1) {
     throw new Error('เหลือไพ่ใบเดียว — ต้องน็อค (ทิ้งใบสุดท้ายไม่ได้)');

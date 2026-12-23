@@ -22,7 +22,10 @@ export function getPlayerView(s, pid) {
     currentSeat: s.currentSeat,
     direction: s.direction,
     phase: s.phase,
+    drawnId: s.playerIds[s.currentSeat] === pid ? s.drawnId ?? null : null, // ลับ — เฉพาะคนที่จั่ว
     turnNo: s.turnNo,
+    lastTurn: s.lastTurn,                  // กองจั่วหมด — ตาสุดท้าย
+    events: s.events,                      // ที่มาของแต้ม (มีเฉพาะข้อมูลที่เปิดเผยแล้ว)
     status: s.status,
     winnerId: s.winnerId,
     youMelded: s.playerStates[pid]?.hasMelded ?? false,        // เปิดแล้วหรือยัง (กฎเปิดต้องเก็บกอง)

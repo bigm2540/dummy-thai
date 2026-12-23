@@ -1,132 +1,34 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ดัมมี่ไทย 🎴</title>
-  <link rel="stylesheet" href="style.css" />
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#18224F">
+<title>ดัมมี่ไทย</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- ข้อความแจ้งเตือนชั่วคราว -->
-  <div id="toast" class="toast hidden"></div>
-
-  <!-- ===== จอ 1: ล็อบบี้ ===== -->
-  <section id="screen-lobby" class="screen">
-    <div class="card-panel">
-      <h1>🎴 ดัมมี่ไทย</h1>
-      <input id="name-input" maxlength="12" placeholder="ชื่อของคุณ" />
-      <div class="rate-row">
-        <span class="rate-label">เรทเงิน (บาท/คะแนน)</span>
-        <div class="rate-opts" id="rate-opts">
-          <button type="button" class="rate-opt active" data-rate="1">1</button>
-          <button type="button" class="rate-opt" data-rate="5">5</button>
-          <button type="button" class="rate-opt" data-rate="10">10</button>
-          <button type="button" class="rate-opt" data-rate="20">20</button>
-        </div>
-      </div>
-      <button id="btn-create" class="primary">สร้างห้องใหม่</button>
-      <div class="divider">หรือ</div>
-      <input id="code-input" maxlength="4" placeholder="รหัสห้อง (4 ตัว)" style="text-transform:uppercase" />
-      <button id="btn-join">เข้าห้อง</button>
-    </div>
-  </section>
-
-  <!-- ===== จอ 2: ห้องรอ ===== -->
-  <section id="screen-waiting" class="screen hidden">
-    <div class="card-panel">
-      <h2>ห้อง <span id="room-code" class="code"></span></h2>
-      <p class="hint">ชวนเพื่อนด้วยการแชร์ลิงก์ หรือบอกรหัสห้อง — เริ่มได้เมื่อครบ 4 คน</p>
-      <div id="share-box" style="display:flex;flex-direction:column;gap:8px;margin:4px 0 10px">
-        <button id="btn-share" class="primary">🔗 แชร์ลิงก์ห้องให้เพื่อน</button>
-        <button id="btn-copy-link">คัดลอกลิงก์</button>
-      </div>
-      <ul id="waiting-players" class="player-list"></ul>
-      <button id="btn-start" class="primary hidden">เริ่มเกม</button>
-      <p id="waiting-hint" class="hint"></p>
-      <button id="btn-leave">ออกจากห้อง</button>
-    </div>
-  </section>
-
-  <!-- ===== จอ 3: โต๊ะเล่น (ที่นั่ง 2 ซ้าย/2 ขวา · บอร์ดกลาง 4 โซนเกิด + แถบกองทิ้งกลาง) ===== -->
-  <section id="screen-table" class="screen hidden">
-    <div class="table-grid">
-      <div class="mid">
-        <!-- ที่นั่ง 4 คน: ซ้ายบน=tl, ขวาบน=tr, ซ้ายล่าง=เรา, ขวาล่าง=br -->
-        <div class="seat-chip" data-slot="tl"></div>
-        <div class="seat-chip" data-slot="tr"></div>
-        <div class="seat-chip me" data-slot="me"></div>
-        <div class="seat-chip" data-slot="br"></div>
-
-        <!-- บอร์ดกลาง: โซนเกิด 4 ช่อง + แถบกองทิ้งกลาง + ปุ่มลอย -->
-        <div class="board">
-          <div class="meldrow top">
-            <div class="meldzone" data-mz="tl"></div>
-            <div class="meldzone" data-mz="tr"></div>
-          </div>
-          <div class="discard-band">
-            <div class="stock">
-              <div class="card-back lg" id="stock-pile"></div>
-              <div class="stock-count" id="stock-count">0</div>
-            </div>
-            <div id="discard-pile" class="discard-pile"></div>
-          </div>
-          <div class="meldrow bottom">
-            <div class="meldzone" data-mz="me"></div>
-            <div class="meldzone" data-mz="br"></div>
-          </div>
-          <!-- ปุ่มจังหวะ (ลอยกลาง-ล่างบอร์ด) -->
-          <div class="action-float">
-            <div id="hint-bar" class="hint-bar"></div>
-            <div id="action-bar" class="action-bar"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- แถบไพ่มือ (ล่างสุด เต็มกว้าง) + ปุ่มเรียง -->
-      <div class="tray">
-        <div class="tray-top">
-          <button id="btn-money" class="money-btn">💰 เงิน</button>
-          <div id="status-bar" class="status-bar"></div>
-          <div class="sort-btns">
-            <button id="btn-sort-suit" class="sort-btn">⬛ ดอก</button>
-            <button id="btn-sort-rank" class="sort-btn">🔢 เลข</button>
-          </div>
-        </div>
-        <div id="my-hand" class="my-hand"></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ===== จอ 4: สรุปรอบ / จบแมตช์ ===== -->
-  <section id="screen-summary" class="screen hidden">
-    <div class="card-panel wide">
-      <h2 id="summary-title">สรุปรอบ</h2>
-      <table id="summary-table" class="summary-table"></table>
-      <div id="summary-actions"></div>
-    </div>
-  </section>
-
-  <!-- popup: เงินสะสมของทุกคน (ดูได้ตลอด) -->
-  <div id="money-popup" class="overlay hidden">
-    <div class="card-panel">
-      <h3>💰 เงิน/คะแนนปัจจุบัน</h3>
-      <table id="money-table" class="summary-table"></table>
-      <button id="money-close" class="primary">ปิด</button>
-    </div>
-  </div>
-
-  <!-- popup: host ตัดสินใจเมื่อมีคนหลุดเกิน grace -->
-  <div id="dc-popup" class="overlay hidden">
-    <div class="card-panel">
-      <h3 id="dc-text">มีผู้เล่นหลุด</h3>
-      <button id="dc-wait">รอต่อ</button>
-      <button id="dc-end" class="danger">จบแมตช์</button>
-    </div>
-  </div>
-
-  <script src="/socket.io/socket.io.js"></script>
-  <script src="js/socket.js"></script>
-  <script src="js/render.js"></script>
-  <script src="js/app.js"></script>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="S" viewBox="0 0 24 24"><path d="M12 1.5C8.4 6.7 2.5 9.8 2.5 14.6A4.7 4.7 0 0 0 10.9 17.4C10.7 19.5 9.8 21 8.2 22.5h7.6c-1.6-1.5-2.5-3-2.7-5.1a4.7 4.7 0 0 0 8.4-2.8C21.500 9.800 15.600 6.700 12 1.500Z"/></symbol>
+<symbol id="H" viewBox="0 0 24 24"><path d="M12 21.8C5.200 16.400 2 12.700 2 8.300A5.300 5.300 0 0 1 12 6a5.300 5.300 0 0 1 10 2.300c0 4.400-3.200 8.100-10 13.500Z"/></symbol>
+<symbol id="D" viewBox="0 0 24 24"><path d="M12 1.200 20.200 12 12 22.800 3.800 12Z"/></symbol>
+<symbol id="C" viewBox="0 0 24 24"><circle cx="12" cy="6.600" r="4.900"/><circle cx="6.500" cy="14" r="4.900"/><circle cx="17.500" cy="14" r="4.900"/><path d="M10.800 11h2.400c0 5.500.7 9 2.800 11.500H8c2.100-2.500 2.800-6 2.800-11.500Z"/></symbol>
+<symbol id="crown" viewBox="0 0 24 24"><path d="M2.500 6.500 7.300 11 12 3.500l4.700 7.500 4.800-4.500L19.500 20h-15Z"/></symbol>
+<symbol id="star" viewBox="0 0 24 24"><path d="m12 1.800 3.100 6.700 7.300.9-5.400 5 1.400 7.200L12 18l-6.400 3.600L7 14.400l-5.400-5 7.300-.9Z"/></symbol>
+<symbol id="menu" viewBox="0 0 24 24"><path d="M3 5h18v2.600H3zM3 10.700h18v2.600H3zM3 16.400h18V19H3z"/></symbol>
+<symbol id="snd" viewBox="0 0 24 24"><path d="M3 9v6h4l6 5V4L7 9H3Zm12.500-1.800v2.300a3 3 0 0 1 0 5v2.300a5.200 5.200 0 0 0 0-9.600Zm0-4.200v2.200a7.300 7.300 0 0 1 0 13.600V21a9.400 9.400 0 0 0 0-18Z"/></symbol>
+<symbol id="mute" viewBox="0 0 24 24"><path d="M3 9v6h4l6 5V4L7 9H3Zm18.500 1.100-1.600-1.600-2.300 2.300-2.300-2.300-1.600 1.600 2.300 2.300-2.300 2.300 1.600 1.600 2.300-2.300 2.300 2.300 1.600-1.600-2.300-2.300Z"/></symbol>
+<symbol id="cw" viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 7.700 10.200l-2.500-.7A5.400 5.400 0 1 1 15.500 8L12.800 10.700H21V2.500l-3.600 3.600A8 8 0 0 0 12 4Z"/></symbol>
+</defs></svg>
+<div id="app"></div>
+<div id="flash" role="status" aria-live="polite"></div>
+<div id="edge" aria-hidden="true"></div><div id="count" aria-hidden="true"></div><p id="say" class="vh" role="status" aria-live="assertive"></p>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="net" role="status" aria-live="polite" hidden>เน็ตหลุด กำลังต่อใหม่</div>
+<dialog id="sheet"></dialog>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module" src="js/ui.js"></script>
 </body>
 </html>
