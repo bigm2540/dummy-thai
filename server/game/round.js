@@ -3,13 +3,13 @@
 // หมายเหตุ: เก็บกอง/เกิดหัว/บทลงโทษการทิ้ง(ปี้/โง่/ทิ้งดัมมี่-เต็ม)/วนทิศ = M4b
 
 import { buildDeck, shuffle, deal } from './deck.js';
-import { isValidSet, isValidRun, isValidMeld, canLayOff, digDiscard, finishStep } from './meld.js';
+import { isValidSet, isValidRun, isValidMeld, canLayOff, digDiscard, allMelds, fullWith, finishStep } from './meld.js';
 import { isSpeto, RANK_ORDER, SPETO_IDS } from './constants.js';
 import * as score from './scoring.js';
 
 // ---------- helpers ----------
 const currentPlayer = (s) => s.playerIds[s.currentSeat];
-const cardsPlacedBy = (s, pid) =>
+export const cardsPlacedBy = (s, pid) =>
   s.melds.flatMap((m) => m.cards).filter((mc) => mc.placedBy === pid).map((mc) => mc.card);
 
 function requireTurn(s, pid) {
@@ -33,8 +33,8 @@ function takeFromHand(s, pid, cardIds) {
 function objToDeltas(obj) {
   return Object.entries(obj).map(([id, amount]) => ({ id, amount }));
 }
-function addEvent(s, deltas, type, by, note) {
-  s.events.push({ type, by, note, turnNo: s.turnNo, deltas });
+function addEvent(s, deltas, type, by, note, extra) {
+  s.events.push({ type, by, note, turnNo: s.turnNo, deltas, ...extra });
 }
 function advanceTurn(s) {
   const n = s.playerIds.length;
@@ -141,9 +141,10 @@ export function pickDiscard(s, pid, targetIndex, plan = {}) {
     s.discard = remaining;
     takeFromHand(s, pid, fromHand);
     s.hands[pid].push(...pickedUnused);
+    noteDug(s, pickedUnused);
     placeMeld(s, pid, cards);
     applyMeldBonuses(s, pid, cards);
-    applyPee(s, pid, cards); // ปี้: ใบที่คนอื่นทิ้งสด → ถูกเอามาเกิดหัว/สเปโต
+    applyPee(s, pid, cards, fromHand);
   } else if (plan.layoffMeldId) {
     if (!s.playerStates[pid].hasMelded) throw new Error('ต้องเกิดของตัวเองก่อนถึงจะฝากได้');
     const m = s.melds.find((x) => x.id === plan.layoffMeldId);
@@ -151,6 +152,7 @@ export function pickDiscard(s, pid, targetIndex, plan = {}) {
     if (!canLayOff(target, m.cards.map((mc) => mc.card))) throw new Error('ไพ่ที่ขุดฝากเข้าชุดนี้ไม่ได้');
     s.discard = remaining;
     s.hands[pid].push(...picked);
+    noteDug(s, picked);
     m.cards.push({ card: target, placedBy: pid });
     applyLayoffBonuses(s, pid, m, target); // เกิดหัว(ฝาก)/ฝากสเปโต — ไม่ใช่เกิดสเปโต
   } else {
@@ -167,21 +169,30 @@ export function pickDiscard(s, pid, targetIndex, plan = {}) {
   return s;
 }
 
-// ปี้: ในชุดที่เพิ่งเกิด ถ้ามีไพ่ที่ "คนอื่นทิ้งสดตาที่แล้ว" + ชุดนี้มีหัว/สเปโต → คนทิ้งโดนปี้
-// โดนทั้งหัว+สเปโต = peeBoth (−2/คน), อย่างเดียว = peeSingle (−1/คน), มีผลแค่ 1 ตา
-function applyPee(s, digger, meldCards) {
-  const hasHead = meldCards.some((c) => c.id === s.headId);
-  const hasSpeto = meldCards.some((c) => isSpeto(c));
-  if (!hasHead && !hasSpeto) return;
-  const per = hasHead && hasSpeto ? s.config.peeBoth : s.config.peeSingle;
-  const note = hasHead && hasSpeto ? 'หัว+สเปโต' : hasHead ? 'หัว' : 'สเปโต';
-  const billed = new Set();
-  for (const c of meldCards) {
-    const info = s.discardInfo[c.id];
-    if (info && info.by !== digger && info.turnNo === s.turnNo - 1 && !billed.has(info.by)) {
-      billed.add(info.by);
-      addEvent(s, score.payToOthers(info.by, s.playerIds, per), 'PEE', info.by, `ปี้ ${note} (${c.id})`);
-    }
+// ใบที่ขุดติดมือในตานี้ ถ้าลงต่อในตาเดียวกันยังนับเป็น "มาจากกอง" (ปี้) ไม่ใช่ไพ่ในมือเดิม
+const noteDug = (s, cards) => { s.dug = { turnNo: s.turnNo, ids: cards.map((c) => c.id) }; };
+
+// ปี้: ทิ้งแล้วในกองมีหัว/สเปโต (อยู่ก่อนแล้ว หรือเป็นใบที่ทิ้งเอง) ที่คนเก็บใช้ไพ่ในมือแค่ใบเดียวก็เกิดได้
+// ไม่นับ: ใบพิเศษมาจากมือคนเก็บ · ต้องใช้ไพ่ในมือ 2 ใบขึ้นไป
+// หมดอายุเมื่อวนครบรอบกลับมาถึงคนทิ้ง · ได้ทั้งหัว+สเปโต = peeBoth (−2/คน), อย่างเดียว = peeSingle (−1/คน)
+function applyPee(s, digger, meldCards, fromHand) {
+  const hand = meldCards.filter((c) => fromHand.includes(c.id));
+  const pile = meldCards.filter((c) => !fromHand.includes(c.id));
+  const thrownAt = (c) => s.discardInfo[c.id]?.turnNo ?? 0; // ไพ่หัวที่หงายตอนแจก = 0
+  for (const x of pile) {
+    const by = s.discardInfo[x.id]?.by;
+    if (!by || by === digger || s.turnNo - thrownAt(x) >= s.playerIds.length) continue;
+    // ลงเกินจำเป็นได้ (เช่นลงเรียง 4) จึงดูว่ามีไพ่ในมือใบเดียวที่พอให้เกิดหรือไม่ แล้วยึดทางที่ได้ใบพิเศษมากสุด
+    const upToX = pile.filter((c) => c === x || thrownAt(c) < thrownAt(x)); // กองตอนที่เพิ่งทิ้ง x
+    const kinds = [[], ...hand.map((c) => [c])]
+      .flatMap((one) => allMelds([...upToX, ...one]))
+      .filter((m) => m.includes(x))
+      .map((m) => m.filter((c) => upToX.includes(c)))
+      .map((m) => [m.some((c) => c.id === s.headId) && 'หัว', m.some(isSpeto) && 'สเปโต'].filter(Boolean))
+      .reduce((best, k) => (k.length > best.length ? k : best), []);
+    if (!kinds.length) continue;
+    const per = kinds.length === 2 ? s.config.peeBoth : s.config.peeSingle;
+    addEvent(s, score.payToOthers(by, s.playerIds, per), 'PEE', by, `ปี้ ${kinds.join('+')} (${x.id})`);
   }
 }
 
@@ -287,6 +298,8 @@ export function meld(s, pid, cardIds) {
   // กฎ: เปิดครั้งแรกต้องเก็บกอง/หัว — เปิดจากมือได้เฉพาะถ้าจะน็อคมืดตานี้ (ตั้ง flag, บล็อกตอนทิ้ง)
   if (openingFromHand) s.playerStates[pid].openedFromHand = true;
   applyMeldBonuses(s, pid, cards); // หัวอยู่ในกองทิ้งเสมอ → ไม่เกิดหัวจากมือ แต่เกิดสเปโตได้
+  const dug = s.dug?.turnNo === s.turnNo ? s.dug.ids : [];
+  applyPee(s, pid, cards, cardIds.filter((id) => !dug.includes(id)));
   return m;
 }
 
@@ -318,15 +331,6 @@ export function layoff(s, pid, cardId, meldId) {
 
 // ---------- จบตา: ทิ้ง / น็อค ----------
 
-// ทิ้งเต็ม: มีชุดสมบูรณ์ "ขุดได้" จากกองทิ้ง = suffix บนสุด ≥3 ใบเป็นตอง/เรียง
-// (ขุดต้องหยิบต่อเนื่องจากเป้าหมายถึงใบบนสุด → ชุดต้องเป็นใบบนสุดติดกัน)
-function detectTingFull(discard) {
-  for (let k = 3; k <= discard.length; k++) {
-    if (isValidMeld(discard.slice(-k))) return true;
-  }
-  return false;
-}
-
 // โทษการทิ้ง (คิดทันทีจากข้อมูลสาธารณะ) — ทิ้งดัมมี่ + ทิ้งเต็ม ซ้อนกันได้
 function applyDiscardPenalties(s, pid, card) {
   // ทิ้งดัมมี่: ใบที่ทิ้งฝากเข้าชุดบนโต๊ะได้
@@ -336,7 +340,7 @@ function applyDiscardPenalties(s, pid, card) {
       'TING_DUMMY', pid, `ทิ้งดัมมี่ ${card.id}`);
   }
   // ทิ้งเต็ม: ใบที่ทิ้ง + กองทิ้ง เป็นชุดสมบูรณ์ที่ขุดได้
-  if (detectTingFull(s.discard)) {
+  if (fullWith(s.discard.slice(0, -1), card)) {
     addEvent(s, score.payToOthers(pid, s.playerIds, s.config.tingPenalty),
       'TING_FULL', pid, `ทิ้งเต็ม ${card.id}`);
   }
@@ -401,8 +405,8 @@ export function knock(s, pid, faceDownCardId, rng = Math.random) {
       net: score.playerNet({ melded: cardsPlacedBy(s, id), hand: s.hands[id] }, s.headId),
       forcedBig: !s.playerStates[id].hasMelded, // มืด = ไม่เกิดเลย → เสียมาก
     }));
-    addEvent(s, objToDeltas(score.placementNormal(pid, losers, knockType, s.config, rng)),
-      'KNOCK', pid, `น็อค (${knockType})`);
+    const deltas = score.placementNormal(pid, losers, knockType, s.config, rng);
+    addEvent(s, objToDeltas(deltas), 'KNOCK', pid, `น็อค (${knockType})`, score.lossTiersOf(deltas, knockType, s.config));
   }
 
   // โบนัสใบปิด: ฝากได้ หรือ เป็นสเปโต
@@ -430,8 +434,8 @@ function endRoundStockOut(s, rng = Math.random) {
   const winner = ranked[0].id;
   s.winnerId = winner;
   const losers = ranked.slice(1);
-  addEvent(s, objToDeltas(score.placementNormal(winner, losers, 'normal', s.config, rng)),
-    'STOCK_OUT', winner, 'กองจั่วหมด แต้มสูงสุดชนะ');
+  const deltas = score.placementNormal(winner, losers, 'normal', s.config, rng);
+  addEvent(s, objToDeltas(deltas), 'STOCK_OUT', winner, 'กองจั่วหมด แต้มสูงสุดชนะ', score.lossTiersOf(deltas, 'normal', s.config));
   applyAmSpeto(s, null); // กองหมด: ไม่ยกเว้นใคร — ผู้ชนะถือสเปโตไม่เกิดก็เสียอม
   s.status = 'ENDED';
 }

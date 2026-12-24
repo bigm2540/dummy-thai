@@ -105,6 +105,17 @@ export function placementNormal(knockerId, losers, knockType, config = DEFAULT_C
   return deltas;
 }
 
+// ใครเสียช่องไหน → { mult, tiers: { [id]: 0 เสียน้อย | 1 เสียกลาง | 2 เสียมาก } } (ให้หน้าจอเรียกชื่อถูก)
+export function lossTiersOf(deltas, knockType, config = DEFAULT_CONFIG) {
+  const mult = config.knockMultiplier[knockType] ?? 1;
+  const tiers = {};
+  for (const [id, amount] of Object.entries(deltas)) {
+    const i = config.lossTiers.indexOf(amount / mult);
+    if (i >= 0) tiers[id] = i;
+  }
+  return { mult, tiers };
+}
+
 // น็อคจากการโง่: คนโง่จ่ายแทนทั้งวง → คนน็อค +knockWin×mult, คนโง่ −เท่ากัน, คนอื่น 0
 // multOverride: ใส่ตัวคูณตรงๆ (เช่น โง่มืดจนชนมืด = ×4) ทับค่าจาก knockType
 export function placementNgoh(knockerId, foolId, knockType, config = DEFAULT_CONFIG, multOverride = null) {

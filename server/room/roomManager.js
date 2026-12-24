@@ -8,7 +8,7 @@ import {
   drawStock, pickDiscard, meld, layoff, discard, knock, showSpeto, passTurn,
   totals,
 } from '../game/round.js';
-import { DEFAULT_CONFIG, toMoney } from '../game/scoring.js';
+import { DEFAULT_CONFIG, toMoney, deadwoodPoints, meldedPoints } from '../game/scoring.js';
 import { getPlayerView } from '../game/playerView.js';
 import { timeoutMove } from '../game/timeout.js';
 
@@ -308,13 +308,27 @@ function buildSummary(room, roundTotals) {
     totalScore: p.totalScore,
     money: toMoney(p.totalScore, room.config.moneyRate),
     breakdown: room.round.events
-      .map((e) => ({ type: e.type, note: e.note, by: e.by, amount: deltaFor(e, p.id) }))
+      .map((e) => ({ type: e.type, note: e.note, by: e.by, amount: deltaFor(e, p.id), tier: e.tiers?.[p.id], mult: e.mult }))
       .filter((x) => x.amount !== 0),
+    ...handCount(room.round, p.id),
   }));
   return {
     winnerId: room.round.winnerId,
     headId: room.round.headId,
     rows,
+  };
+}
+
+// ที่มาของอันดับ: ไพ่ค้างมือ + ไพ่ที่เกิด พร้อมแต้มรายใบ (เรียกหลังรอบจบเท่านั้น จึงเปิดมือได้)
+function handCount(r, pid) {
+  const hand = (r.hands[pid] ?? []).map((c) => ({ ...c, pts: deadwoodPoints(c) }));
+  // to = เจ้าของชุดที่ใบนี้ลงอยู่ (ไม่ใช่ pid = ฝากเข้าชุดเพื่อน)
+  const laid = r.melds.flatMap((m) => m.cards.filter((mc) => mc.placedBy === pid)
+    .map(({ card: c }) => ({ ...c, pts: meldedPoints(c, r.headId), to: m.ownerId })));
+  const sum = (cards) => cards.reduce((a, c) => a + c.pts, 0);
+  return {
+    hand, laid, handPoints: sum(hand), laidPoints: sum(laid), net: sum(laid) - sum(hand),
+    dark: !r.playerStates[pid]?.hasMelded, // มืด = ไม่เคยเกิดเลย → เสียมากทันที
   };
 }
 

@@ -121,6 +121,42 @@ test('จบรอบ → สะสม totalScore + lastSummary + awaitingNextRo
   assert.ok(row.breakdown.some((b) => b.type === 'KNOCK'));
 });
 
+test('สรุปรอบ: ใบที่ฝากบอกว่าอยู่ในชุดของใคร', () => {
+  const room = makeFullRoom();
+  startGame(room, { rng: () => 0 });
+  const mk = (id) => ({ id, suit: id[0], rank: id.slice(1) }); const put = (pid, ids) => ids.map((id) => ({ card: mk(id), placedBy: pid }));
+  const r = room.round; r.phase = 'ACTION'; r.currentSeat = 0; r.turnNo = 9; r.headId = 'X0';
+  r.melds = [{ id: 'm1', type: 'RUN', ownerId: 'p1', cards: put('p1', ['S4', 'S5', 'S6']) }, { id: 'm2', type: 'RUN', ownerId: 'p2', cards: [...put('p2', ['D8', 'D9', 'D10']), ...put('p1', ['DJ']), ...put('p3', ['DQ'])] }];
+  r.hands.p1 = [mk('CK')]; r.playerStates.p1 = { hasMelded: true, firstMeldTurn: 1, hasPlayed: true, shownSpeto: false };
+  applyAction(room, 'p1', 'KNOCK', { faceDownCardId: 'CK' });
+  const to = (id) => room.lastSummary.rows.find((x) => x.playerId === id).laid.map((x) => `${x.id}>${x.to}`);
+  assert.deepEqual(to('p1'), ['S4>p1', 'S5>p1', 'S6>p1', 'DJ>p2']);
+  assert.deepEqual(to('p3'), ['DQ>p2']);
+});
+
+test('สรุปรอบ: ไพ่ค้างมือ แต้มรายใบ สุทธิ และช่องเสียน้อย/กลาง/มาก', () => {
+  const room = makeFullRoom();
+  startGame(room, { rng: () => 0 });
+  const mk = (id) => ({ id, suit: id[0], rank: id.slice(1) });
+  const r = room.round; const by = (pid, ids) => ({ id: `m${ids[0]}`, type: 'RUN', ownerId: pid, cards: ids.map((id) => ({ card: mk(id), placedBy: pid })) });
+  r.phase = 'ACTION'; r.currentSeat = 0; r.turnNo = 9; r.headId = 'H4';
+  r.melds = [by('p1', ['S4', 'S5', 'S6']), by('p2', ['H4', 'H5', 'H6']), by('p3', ['D8', 'D9', 'D10'])];
+  r.hands = { p1: [mk('CK')], p2: [mk('SQ'), mk('H2')], p3: [mk('SA'), mk('D3')], p4: [mk('C9')] };
+  for (const id of ['p1', 'p2', 'p3', 'p4']) r.playerStates[id] = { hasMelded: id !== 'p4', firstMeldTurn: id === 'p4' ? null : 1, hasPlayed: true, shownSpeto: false };
+  assert.equal(getRoomView(room, 'p1').lastSummary, null); // ยังไม่จบรอบ ห้ามเห็นมือเพื่อน
+  applyAction(room, 'p1', 'KNOCK', { faceDownCardId: 'CK' }); // ดอกเดียวล้วน = น็อคสี คูณ 2
+  const row = (id) => getRoomView(room, 'p1').lastSummary.rows.find((x) => x.playerId === id);
+  const pick = ({ laidPoints, handPoints, net, dark }) => ({ laidPoints, handPoints, net, dark });
+  assert.deepEqual(pick(row('p2')), { laidPoints: 60, handPoints: 55, net: 5, dark: false }); // หัว 50 + 5 + 5 · Q♠ 50 + 5
+  assert.deepEqual(pick(row('p3')), { laidPoints: 20, handPoints: 20, net: 0, dark: false });
+  assert.deepEqual(pick(row('p4')), { laidPoints: 0, handPoints: 5, net: -5, dark: true });
+  assert.deepEqual(row('p3').laid.map((x) => [x.id, x.to]), [['D8', 'p3'], ['D9', 'p3'], ['D10', 'p3']]);
+  assert.deepEqual(row('p2').hand.map((x) => [x.id, x.pts]), [['SQ', 50], ['H2', 5]]);
+  const lose = (id) => { const b = row(id).breakdown.find((x) => x.type === 'KNOCK'); return [b.tier, b.mult, b.amount]; };
+  assert.deepEqual([lose('p2'), lose('p3'), lose('p4')], [[0, 2, -2], [1, 2, -4], [2, 2, -6]]);
+  assert.equal(row('p1').breakdown.find((x) => x.type === 'KNOCK').tier, undefined);
+});
+
 test('startNextRound: หมุนเจ้ามือ (+ ส่งทิศต่อ) + สะสมคะแนนข้ามรอบ', () => {
   const room = makeFullRoom();
   startGame(room, { rng: () => 0 });

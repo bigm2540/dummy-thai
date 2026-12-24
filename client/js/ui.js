@@ -60,7 +60,17 @@ function evName(e) {
   if (e.type === 'KNOCK') return kn;
   if (e.type === 'KNOCK_NGOH') return `${kn} (มีคนโง่)`;
   const m = /\b([SHDC])(10|[2-9JQKA])\b/.exec(e.note || '');
-  return `${EV[e.type] || 'แต้มพิเศษ'}${m ? ` ${m[2]}${GLYPH[m[1]]}` : ''}`;
+  const pee = e.type === 'PEE' ? /ปี้ (\S+)/.exec(e.note || '')?.[1] ?? '' : ''; // หัว / สเปโต / หัว+สเปโต
+  return `${EV[e.type] || 'แต้มพิเศษ'}${pee}${m ? ` ${m[2]}${GLYPH[m[1]]}` : ''}`;
+}
+const LOSS = ['เสียน้อย', 'เสียกลาง', 'เสียมาก'];
+// เรื่องเดียวกันมองจากฝั่ง id: คนแพ้เห็นว่าเสียช่องไหน คนอื่นเห็นว่าใครเป็นคนทำ (คืน HTML ที่กันอักขระแล้ว)
+const lossOf = (e, id) => (e.tiers?.[id] != null ? `${LOSS[e.tiers[id]]} ` : '');
+function evFor(e, id, amount) {
+  const tier = e.tier ?? e.tiers?.[id];
+  if (tier != null) return `${LOSS[tier]}${e.mult > 1 ? ` (${esc(evName(e))} คูณ ${e.mult})` : ''}`;
+  if (e.type === 'KNOCK_NGOH' && amount < 0) return 'โง่ จ่ายแทนทั้งวง';
+  return `${e.by === id ? '' : `${nameOf(e.by)} `}${esc(evName(e))}`;
 }
 const deltas = (e) => (Array.isArray(e.deltas) ? e.deltas : Object.entries(e.deltas).map(([id, amount]) => ({ id, amount })));
 
@@ -166,12 +176,14 @@ function owned(id, cans, empty) {
   return `<div class="own ${tint(id)}"><span class="own-nm">${id === view.you && mode() === 'wide' ? 'ชุดของคุณ' : nameOf(id)}</span>${ms.map((m) => meld(m, cans.includes(m))).join('') || '<span class="none">ยังไม่เกิด</span>'}</div>`;
 }
 
+// เตือนก่อนทิ้งเฉพาะทิ้งดัมมี่ · ทิ้งเต็มกับปี้ไม่เตือนไม่ใบ้ พลาดคือพลาด (รวมถึงตอนใกล้หมดเวลา)
+const warnDummy = (c, r) => discardRisk(c, r).names.includes('ทิ้งดัมมี่');
 function plan() { // สรุปว่าตอนนี้ทำอะไรได้ → ใช้ทั้งปุ่มและข้อความนำทาง
   const r = view.round; const a = r.allowedActions; const mine = r.playerIds[r.currentSeat] === view.you && r.status === 'PLAYING';
   const s = selected(); const one = s.length === 1 ? s[0] : null;
   const picks = mine && r.phase === 'DRAW' ? pickOptions(r) : [];
   const cans = mine && one && a.includes('LAYOFF') ? layoffTargets(one, r) : [];
-  const chk = checkMeld(s, r); const risk = one ? discardRisk(one, r) : { cost: 0, names: [] };
+  const chk = checkMeld(s, r); const risk = !!one && prefs.assist && warnDummy(one, r);
   if (mine && !prefs.assist && (r.phase === 'DRAW' || r.yourHand.length > 1)) return planSolo(r, a, s, one);
   let hint = ''; const btns = [];
   const who = r.playerIds[r.currentSeat];
@@ -187,13 +199,13 @@ function plan() { // สรุปว่าตอนนี้ทำอะไร�
   } else {
     if (chk.why) hint = chk.why;
     else if (chk.ok) hint = `ลง${chk.name} ${s.length} ใบได้`;
-    else if (one && risk.cost && prefs.assist && !r.openedFromHand) hint = `ทิ้งใบนี้โดน${risk.names.join(' + ')} −${risk.cost}${cans.length ? ' ฝากดีกว่า' : ''}`;
+    else if (risk && !r.openedFromHand) hint = `ทิ้งใบนี้โดนทิ้งดัมมี่ −3${cans.length ? ' ฝากดีกว่า' : ''}`;
     else if (cans.length) hint = 'ใบนี้ฝากได้ แตะชุดที่มีกรอบบนโต๊ะ';
     else if (r.openedFromHand) hint = 'เกิดจากมือแล้ว ต้องลงต่อให้น็อคในตานี้';
     else hint = one ? 'ทิ้งใบนี้ หรือเลือกเพิ่มให้ครบชุด' : 'เลือกไพ่เพื่อลงชุด ฝาก หรือทิ้ง 1 ใบ';
     btns.push(['meld', chk.ok ? `เกิด${chk.name}` : 'เกิด', chk.ok ? 'go' : '', !chk.ok]);
     btns.push(['layoff', 'ฝาก', cans.length ? 'go' : '', !cans.length]);
-    btns.push(['discard', one && risk.cost && prefs.assist ? `ทิ้ง −${risk.cost}` : 'ทิ้ง', one ? (risk.cost && prefs.assist ? 'risk' : cans.length ? '' : 'go') : '', !one || r.openedFromHand]);
+    btns.push(['discard', risk ? 'ทิ้ง −3' : 'ทิ้ง', one ? (risk ? 'risk' : cans.length ? '' : 'go') : '', !one || r.openedFromHand]);
   }
   return { r, mine, picks, cans, hint, btns, speto: a.includes('SHOW_SPETO') };
 }
@@ -234,7 +246,7 @@ function table() {
     <span class="dir">${ico('cw', r.direction === 1 ? 'flip' : '')}<span>${r.direction === 1 ? 'วนทวนเข็ม' : 'วนตามเข็ม'}</span></span>${r.lastTurn ? '<span class="last">ตาสุดท้าย</span>' : ''}
     <button type="button" class="asw" data-do="assist" data-k="assist" role="switch" aria-checked="${prefs.assist}">ตัวช่วย<i></i></button>
     ${sndBtn()}
-    <button class="score-b" data-do="score">แต้ม <b class="${tone(liveTotal(view.you))}">${sign(liveTotal(view.you))}</b><small>${baht(liveTotal(view.you) * view.moneyRate)}</small></button></header>`;
+    <button class="score-b${baht(liveTotal(view.you) * view.moneyRate).length > 7 ? ' long' : ''}" data-do="score">แต้ม <b class="${tone(liveTotal(view.you))}">${sign(liveTotal(view.you))}</b><small>${baht(liveTotal(view.you) * view.moneyRate)}</small></button></header>`;
   const pile = `<section class="pile" aria-label="กองไพ่"><button type="button" class="stock${mine && r.phase === 'DRAW' && !r.lastTurn ? ' can' : ''}${low ? ' low' : ''}" data-do="draw" data-k="stock" aria-label="กองจั่ว เหลือ ${r.stockCount} ใบ" ${mine && r.phase === 'DRAW' && !r.lastTurn ? '' : 'disabled'}><i class="back"></i><b>${r.stockCount}</b></button>
     <div class="disc" data-fit="disc">${r.discard.map((c, i) => card(c, { tag: 'button', cls: hot.has(i) ? 'hot' : sel.has(c.id) ? 'dug' : '', attr: `data-dig="${i}" data-k="d${c.id}" ${mine && r.phase === 'DRAW' ? '' : 'tabindex="-1"'}` })).join('')}</div></section>`;
   const auto = mine && level() ? autoCard() : null;
@@ -305,7 +317,7 @@ function flash(e) { flashQ.push(e); if (!flashing) nextFlash(); }
 function nextFlash() {
   const e = flashQ.shift(); const el = $('#flash'); if (!e || !view?.round) { flashing = false; el.className = ''; return; }
   flashing = true; const d = deltas(e); const main = d.find((q) => q.id === e.by) || d[0]; const me = d.find((q) => q.id === view.you && q.id !== main.id);
-  el.innerHTML = `<b>${nameOf(e.by)} ${esc(evName(e))}</b><span class="${tone(main.amount)}">${sign(main.amount)}</span>${me?.amount ? `<em>คุณ ${sign(me.amount)}</em>` : ''}`;
+  el.innerHTML = `<b>${nameOf(e.by)} ${esc(evName(e))}</b><span class="${tone(main.amount)}">${sign(main.amount)}</span>${me?.amount ? `<em>คุณ ${lossOf(e, me.id)}${sign(me.amount)}</em>` : ''}`;
   el.className = `on ${tint(e.by)}`; setTimeout(() => { el.className = ''; setTimeout(nextFlash, 160); }, flashQ.length > 1 ? 1100 : 1900);
 }
 
@@ -313,17 +325,43 @@ function nextFlash() {
 function scoreHtml() {
   const evs = (view.round?.events || []).slice().reverse();
   return `<h2>กระดาษจดแต้ม</h2><table class="tally"><thead><tr><th>ในวง</th><th>แต้ม</th><th>เงิน</th></tr></thead><tbody>${view.players.map((p) => { const t = liveTotal(p.id); return `<tr><th>${ava(p.id)}${nameOf(p.id)}</th><td class="${tone(t)}">${sign(t)}</td><td class="${tone(t)}">${baht(t * view.moneyRate)}</td></tr>`; }).join('')}</tbody></table>
-    <h3>ที่มาในรอบนี้</h3>${evs.length ? `<ol class="evs">${evs.map((e) => `<li><span><b>${nameOf(e.by)}</b> ${esc(evName(e))}</span><span class="dl">${deltas(e).filter((d) => d.amount).map((d) => `<span class="${tone(d.amount)}">${nameOf(d.id)} ${sign(d.amount)}</span>`).join('')}</span></li>`).join('')}</ol>` : '<p class="note">ยังไม่มีใครได้หรือเสียแต้ม</p>'}`;
+    <h3>ที่มาในรอบนี้</h3>${evs.length ? `<ol class="evs">${evs.map((e) => `<li><span><b>${nameOf(e.by)}</b> ${esc(evName(e))}</span><span class="dl">${deltas(e).filter((d) => d.amount).map((d) => `<span class="${tone(d.amount)}">${nameOf(d.id)} ${lossOf(e, d.id)}${sign(d.amount)}</span>`).join('')}</span></li>`).join('')}</ol>` : '<p class="note">ยังไม่มีใครได้หรือเสียแต้ม</p>'}`;
 }
 
 // ---------- สรุปรอบ / จบแมตช์ ----------
+// ไพ่พร้อมแต้มรายใบ
+const counted = (cards) => `<span class="cnt">${cards.map((c) => `<span>${card(c)}<b>${c.pts}</b></span>`).join('')}</span>`;
+// ใบที่ฝากเข้าชุดเพื่อน: แยกกลุ่มตามเจ้าของชุด ใช้สีประจำตัวของเจ้าของ + ชื่อกำกับ
+const layHtml = (x) => { const to = view.players.filter((p) => p.id !== x.playerId && x.laid.some((c) => c.to === p.id));
+  return to.length ? `<p><b>ฝากเข้าชุดของ</b></p><div class="lays">${to.map((p) => `<div class="lay ${tint(p.id)}"><span class="to">${nameOf(p.id)}</span>${counted(x.laid.filter((c) => c.to === p.id))}</div>`).join('')}</div>` : ''; };
+function calcHtml(x, s, end, open) {
+  if (!x.hand) return ''; // เซิร์ฟเวอร์รุ่นก่อนยังไม่ส่งไพ่มา
+  const shut = end?.type !== 'STOCK_OUT' && x.playerId === s.winnerId; const own = x.laid.filter((c) => (c.to ?? x.playerId) === x.playerId); const hand = x.hand.slice().sort((a, b) => a.suit.localeCompare(b.suit) || byRank(a, b));
+  return `<div class="calc"><p><b>${shut ? 'ใบปิด' : `เหลือในมือ ${x.hand.length} ใบ`}</b></p>${counted(hand)}
+    ${layHtml(x)}
+    ${own.length ? `<details data-p="${x.playerId}" ${open.has(x.playerId) ? 'open' : ''}><summary>ไพ่ที่เกิด ${own.length} ใบ</summary>${counted(own)}</details>` : ''}
+    <p class="eq"><span>${own.length < x.laid.length ? 'เกิดและฝาก' : 'เกิด'} <b>${x.laidPoints}</b></span><span>−</span><span>ในมือ <b>${x.handPoints}</b></span><span>=</span><span>สุทธิ <b class="${tone(x.net)}">${sign(x.net)}</b></span></p></div>`;
+}
+// ป้ายข้างชื่อ: เสียน้อย / เสียกลาง / เสียมาก / โง่
+function rankTag(x) {
+  const t = x.breakdown.find((q) => q.tier != null)?.tier; const fool = x.breakdown.some((q) => q.type === 'KNOCK_NGOH' && q.amount < 0);
+  return t != null ? ` <i class="lt t${t}">${LOSS[t]}${x.dark ? ' มืด' : ''}</i>` : fool ? ' <i class="lt t2">โง่</i>' : '';
+}
+// บอกว่าทำไมใครเสียน้อยเสียมาก
+function whyRank(s, end) {
+  if (!end || !s.rows[0].hand) return '';
+  if (end.type === 'KNOCK_NGOH') return 'รอบนี้มีคนโง่ จ่ายแทนทั้งวง จึงไม่ต้องเทียบแต้มสุทธิ';
+  const lose = s.rows.filter((x) => x.playerId !== s.winnerId); const nets = lose.filter((x) => !x.dark).map((x) => x.net);
+  return `คนแพ้เทียบแต้มสุทธิกัน มากสุดเสียน้อย น้อยสุดเสียมาก${lose.some((x) => x.dark) ? ' ส่วนคนมืด (ไม่เคยเกิดเลย) เสียมากทันที' : ''}${new Set(nets).size < nets.length ? ' แต้มเท่ากันระบบสุ่มลำดับ' : ''}`;
+}
 function summary() {
+  const open = new Set($$('.calc details[open]').map((d) => d.dataset.p)); const at = screen === 'summary' ? scrollY : 0;
   screen = 'summary'; const s = view.lastSummary; const host = view.you === view.hostId; const win = s.rows.find((x) => x.playerId === s.winnerId);
-  const last = view.round.events.find((e) => /KNOCK|STOCK/.test(e.type));
-  app.innerHTML = `<main class="sum mat"><section class="paper">${sndBtn()}<h1>${nameOf(win.playerId)} ${last ? esc(evName(last)) : 'ชนะ'}</h1>
-    <ol class="rows">${s.rows.slice().sort((a, b) => b.roundScore - a.roundScore).map((x) => `<li class="${x.playerId === s.winnerId ? 'win' : ''}">${ava(x.playerId)}<span class="nm">${nameOf(x.playerId)}</span><b class="big ${tone(x.roundScore)}">${sign(x.roundScore)}</b>
-      <span class="why">${x.breakdown.map((q) => `<span>${esc(evName(q))} <i class="${tone(q.amount)}">${sign(q.amount)}</i></span>`).join('') || '<span>ไม่มีรายการ</span>'}</span><span class="tot">รวม ${sign(x.totalScore)} <i class="${tone(x.money)}">${baht(x.money)}</i></span></li>`).join('')}</ol>
-    ${host ? '<div class="row"><button class="btn go" data-do="next">แจกรอบต่อไป</button><button class="btn" data-do="end">จบแมตช์ คิดเงิน</button></div>' : '<p class="waitline">รอเจ้าของห้องแจกรอบต่อไป</p>'}</section></main>`;
+  const last = view.round.events.find((e) => /KNOCK|STOCK/.test(e.type)); const why = whyRank(s, last);
+  app.innerHTML = `<main class="sum mat"><section class="paper">${sndBtn()}<h1>${nameOf(win.playerId)} ${last ? esc(evName(last)) : 'ชนะ'}</h1>${why ? `<p class="note">${why}</p>` : ''}
+    <ol class="rows">${s.rows.slice().sort((a, b) => b.roundScore - a.roundScore).map((x) => `<li class="${x.playerId === s.winnerId ? 'win' : ''}">${ava(x.playerId)}<span class="nm">${nameOf(x.playerId)}${rankTag(x)}</span><b class="big ${tone(x.roundScore)}">${sign(x.roundScore)}</b>
+      <span class="why">${x.breakdown.map((q) => `<span>${evFor(q, x.playerId, q.amount)} <i class="${tone(q.amount)}">${sign(q.amount)}</i></span>`).join('') || '<span>ไม่ได้ไม่เสีย</span>'}</span><span class="tot">รวม ${sign(x.totalScore)} <i class="${tone(x.money)}">${baht(x.money)}</i></span>${calcHtml(x, s, last, open)}</li>`).join('')}</ol>
+    ${host ? '<div class="row foot"><button class="btn go" data-do="next">แจกรอบต่อไป</button><button class="btn" data-do="end">จบแมตช์ คิดเงิน</button></div>' : '<p class="waitline">รอเจ้าของห้องแจกรอบต่อไป</p>'}</section></main>`; scrollTo(0, at);
 }
 function match() {
   screen = 'match'; const rows = view.finalSummary.slice().sort((a, b) => b.totalScore - a.totalScore); const pay = settle(rows); const host = view.you === view.hostId;
@@ -346,12 +384,12 @@ function pickSheet(only) {
 }
 const RULES = [['เป้าหมาย', 'ลงไพ่ให้หมดมือจนเหลือ 1 ใบ แล้วกดน็อค'], ['ตาหนึ่งทำอะไร', 'จั่วหรือเกิดจากกองทิ้ง ลงชุดหรือฝากเพิ่มได้ แล้วทิ้ง 1 ใบ'], ['ตอง', 'เลขเดียวกันต่างดอก 3 ใบขึ้นไป'], ['เรียง', 'ดอกเดียวกันเลขติดกัน 3 ใบขึ้นไป โดย A สูงสุด ใช้ A-2-3 ไม่ได้'],
   ['เกิด', 'เอาใบจากกองทิ้งมาลงเป็นตองหรือเรียงกับไพ่ในมือทันที ใบที่ทับอยู่ด้านบนติดมาเข้ามือ'], ['เกิดครั้งแรก', 'ต้องใช้ใบจากกองทิ้ง เว้นแต่ลงหมดมือได้ในตานั้น'], ['ฝาก', 'เกิดแล้วจึงเอาไพ่ไปต่อชุดบนโต๊ะได้ ทั้งของตัวเองและของเพื่อน'], ['ไพ่หัว', 'ใบที่มีมงกุฎ เอาไปเกิดได้ +3'], ['สเปโต', '2♣ กับ Q♠ เกิดได้ +3 แต่ถือค้างจนจบรอบเสีย 3'],
-  ['ทิ้งดัมมี่ / ทิ้งเต็ม', 'ทิ้งใบที่ฝากได้ หรือทำให้กองทิ้งเป็นชุด เสีย 3'], ['โง่', 'ทิ้งแล้วคนถัดไปเอาใบนั้นไปใช้แล้วน็อค จ่ายแทนทั้งวงและวนทิศกลับ'], ['น็อคมืด / น็อคสี', 'น็อคโดยไม่เคยเกิดมาก่อน หรือไพ่ดอกเดียวล้วน คูณ 2 ทำได้ทั้งคู่คูณ 4'], ['หมดเวลา', 'ระบบจั่วให้แล้วทิ้ง 1 ใบ เลือกใบที่ไม่เสียแต้มและไม่แตกชุดก่อน หมดเวลา 2 ตาติดกัน ตาต่อไปเหลือ 10 วินาทีจนกว่าจะกลับมาเล่นเอง']];
+  ['ทิ้งดัมมี่ / ทิ้งเต็ม', 'ทิ้งใบที่ฝากได้ หรือทิ้งแล้วเข้าชุดกับไพ่ในกองทิ้ง (ไม่ต้องอยู่ติดกัน) เสีย 3'], ['ปี้', 'ทิ้งแล้วในกองมีหัวหรือสเปโต (รวมใบที่ทิ้งเอง) ที่คนอื่นใช้ไพ่ในมือแค่ใบเดียวก็เก็บไปเกิดได้ ถ้ามีคนเอาไปเกิดก่อนวนครบรอบ เสีย 3 หรือเสีย 6 ถ้าได้ทั้งหัวและสเปโต'], ['เสียน้อย / กลาง / มาก', 'มีคนน็อค คนแพ้เทียบแต้มไพ่ที่เกิดลบแต้มค้างมือ มากสุดเสีย 1 ถัดไปเสีย 2 น้อยสุดเสีย 3 ใครไม่เคยเกิดเลย (มืด) เสีย 3 ทันที'], ['แต้มไพ่', '2 ถึง 9 ใบละ 5, 10 J Q K ใบละ 10, A 15, สเปโต 50, ไพ่หัวที่เกิดแล้ว 50'], ['โง่', 'ทิ้งแล้วคนถัดไปเอาใบนั้นไปใช้แล้วน็อค จ่ายแทนทั้งวงและวนทิศกลับ'], ['น็อคมืด / น็อคสี', 'น็อคโดยไม่เคยเกิดมาก่อน หรือไพ่ดอกเดียวล้วน คูณ 2 ทำได้ทั้งคู่คูณ 4'], ['หมดเวลา', 'ระบบจั่วให้แล้วทิ้ง 1 ใบ เลือกใบที่ไม่เสียแต้มและไม่แตกชุดก่อน หมดเวลา 2 ตาติดกัน ตาต่อไปเหลือ 10 วินาทีจนกว่าจะกลับมาเล่นเอง']];
 const rulesSheet = () => openSheet('กติกาย่อ', `<dl class="rules">${RULES.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`);
 const sw = (k, t, d) => `<label class="sw"><span><b>${t}</b><small>${d}</small></span><input type="checkbox" role="switch" data-pref="${k}" ${prefs[k] ? 'checked' : ''}></label>`;
 function menuSheet() {
   const host = view.you === view.hostId;
-  openSheet(`ห้อง ${view.code}`, `${sw('assist', 'ตัวช่วยเล่น', 'บอกใบที่เกิดได้ ชุดในมือ และเตือนก่อนทิ้งเสียแต้ม')}${sw('sound', 'เสียงประกอบ', 'เสียงไพ่ เสียงเตือนตาคุณ และนับถอยหลัง')}${sw('four', 'ไพ่ 4 สี', 'แยกสีทุกดอก มองง่ายขึ้นบนจอเล็ก')}<div class="stack"><button class="btn" data-do="rules">กติกาย่อ</button>${host ? '<button class="btn risk" data-do="askend">จบแมตช์ คิดเงินเลย</button>' : ''}</div>`);
+  openSheet(`ห้อง ${view.code}`, `${sw('assist', 'ตัวช่วยเล่น', 'บอกใบที่เกิดได้ ชุดในมือ และเตือนก่อนทิ้งดัมมี่')}${sw('sound', 'เสียงประกอบ', 'เสียงไพ่ เสียงเตือนตาคุณ และนับถอยหลัง')}${sw('four', 'ไพ่ 4 สี', 'แยกสีทุกดอก มองง่ายขึ้นบนจอเล็ก')}<div class="stack"><button class="btn" data-do="rules">กติกาย่อ</button>${host ? '<button class="btn risk" data-do="askend">จบแมตช์ คิดเงินเลย</button>' : ''}</div>`);
 }
 sheet.addEventListener('change', (e) => { const k = e.target.dataset.pref; if (!k) return; setPref(k, e.target.checked); });
 function setPref(k, on) {
@@ -458,14 +496,15 @@ function setClock(v) {
   if (clock?.key !== key) { gaveUp = false; spoke = ''; }
   clock = { key, total: c.seconds * 1000, end: performance.now() + c.leftMs };
 }
-// ใบที่จะหลุดมือถ้าหมดเวลา: เลือกค้างไว้ใบเดียวและไม่เสียแต้ม = ใบนั้น, ไม่งั้นใช้เกณฑ์เดียวกับเซิร์ฟเวอร์
-const held = () => { const s = selected(); return s.length === 1 && view.round.allowedActions.includes('DISCARD') && view.round.yourHand.length > 1 && !discardRisk(s[0], view.round).cost ? s[0].id : null; };
-function autoCard() { const r = view.round; if (r.phase !== 'ACTION') return null; const [a, p] = timeoutMove(r); return a === 'DISCARD' ? held() ?? p.cardId : null; }
+// โชว์ใบที่จะหลุดมือตอนหมดเวลาเฉพาะใบที่ผู้เล่นเลือกค้างไว้เอง · ใบที่ระบบเลือกให้ไม่โชว์ ไม่งั้นเดาได้ว่าใบไหนทิ้งเต็ม
+const held = () => { const s = selected(); return s.length === 1 && view.round.allowedActions.includes('DISCARD') && view.round.yourHand.length > 1 && !warnDummy(s[0], view.round) ? s[0].id : null; };
+function autoCard() { const r = view.round; if (r.phase !== 'ACTION') return null; const [a, p] = timeoutMove(r); return a === 'DISCARD' ? held() : null; }
 const cardName = (id) => `${id.slice(1)}${GLYPH[id[0]]}\uFE0E`;
 function hurry(hint) {
   if (!level() || !isTurn(view) || sel.size > 1 || (sel.size === 1 && !held())) return hint;
-  const r = view.round; const [a, p] = timeoutMove(r);
-  return `หมดเวลาจะ${{ PASS: 'ผ่านให้ จบรอบ', DRAW_STOCK: 'จั่วและทิ้งให้', KNOCK: 'น็อคให้', MELD: 'ลงต่อและน็อคให้', LAYOFF: 'ลงต่อและน็อคให้', DISCARD: `ทิ้ง ${cardName(held() ?? p.cardId ?? '')} ให้` }[a]}`;
+  const r = view.round; const [a] = timeoutMove(r);
+  if (a === 'DISCARD' && !held()) return 'หมดเวลาระบบทิ้งให้ แตะเลือกได้';
+  return `หมดเวลาจะ${{ PASS: 'ผ่านให้ จบรอบ', DRAW_STOCK: 'จั่วและทิ้งให้', KNOCK: 'น็อคให้', MELD: 'ลงต่อและน็อคให้', LAYOFF: 'ลงต่อและน็อคให้', DISCARD: held() && `ทิ้ง ${cardName(held())} ให้` }[a]}`;
 }
 function paintClock() {
   const lv = level(); const mine = !!clock && isTurn(view) && screen === 'table' && !view.awaitingNextRound; const left = leftMs(); const s = clock ? Math.min(Math.ceil(left / 1000), clock.total / 1000) : 0;
@@ -484,7 +523,7 @@ function paintClock() {
 setInterval(paintClock, 100);
 function autoNews(prev, v) { // บอกทั้งวงว่าใครหมดเวลาและระบบทำอะไรให้
   const a = v.lastAuto; if (!a || !prev || prev.lastAuto?.seq === a.seq) return; const me = a.by === v.you;
-  const what = a.action === 'KNOCK' ? 'น็อค' : a.action === 'PASS' ? 'ผ่าน' : a.cardId ? `ทิ้ง ${cardName(a.cardId)}` : 'เล่น';
+  const what = a.action === 'KNOCK' ? 'น็อค' : a.action === 'PASS' ? 'ผ่าน' : a.cardId ? `ทิ้ง ${cardName(a.cardId)} ` : 'เล่น';
   toast(`${me ? '' : `${P(a.by)?.name ?? 'เพื่อน'} `}หมดเวลา ระบบ${what}ให้แล้ว${me && a.count >= 2 && v.settings.turnSeconds > 10 ? ' ตาหน้าเหลือ 10 วิ จนกว่าจะเล่นเอง' : ''}`);
   if (me) { sfx('timeout'); sel = new Set(); }
 }

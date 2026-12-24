@@ -1,6 +1,6 @@
 // หมดเวลาแล้วระบบเล่นแทนยังไง (ตรรกะล้วน ใช้ร่วมกันทั้งเซิร์ฟเวอร์และหน้าเว็บที่โชว์ล่วงหน้าว่าจะทิ้งใบไหน)
 // หลักคิด: ระบบไม่คิดกลยุทธ์แทน (ไม่เกิด/ไม่ฝากให้เอง) แค่ทำให้ตาจบโดยเจ้าของมือเสียหายน้อยที่สุด
-import { allMelds, canLayOff, isValidMeld, finishStep } from './meld.js';
+import { allMelds, canLayOff, fullWith, finishStep } from './meld.js';
 import { RANK_ORDER, faceValue, isSpeto } from './constants.js';
 
 const meldCards = (m) => m.cards.map((mc) => mc.card);
@@ -9,8 +9,7 @@ const meldCards = (m) => m.cards.map((mc) => mc.card);
 export function discardRisk(card, r) {
   const names = [];
   if (r.melds.some((m) => canLayOff(card, meldCards(m)))) names.push('ทิ้งดัมมี่');
-  const pile = [...r.discard, card];
-  for (let k = 3; k <= pile.length; k++) if (isValidMeld(pile.slice(-k))) { names.push('ทิ้งเต็ม'); break; }
+  if (fullWith(r.discard, card)) names.push('ทิ้งเต็ม');
   return { names, cost: names.length * 3 };
 }
 

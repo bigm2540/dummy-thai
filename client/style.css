@@ -95,7 +95,7 @@ ul,ol{list-style:none;padding:0}
 .disc,.hand{min-width:0;display:grid;gap:6px}.rw{display:flex}.rw .card+.card{margin-left:var(--pull)}
 .disc .hot{box-shadow:0 0 0 2.5px var(--tur),0 0 0 4px var(--ink)}
 .dock{grid-area:dock;min-width:0;padding:8px 0 0;background:var(--deep);border-top:4px solid transparent}.dock.mine{border-color:var(--tur)}
-.lead{display:flex;align-items:center;gap:8px;padding:0 10px 0 12px}.hint{flex:1;min-width:0;font-size:15px;line-height:1.35;min-height:40px;display:flex;align-items:center;gap:.4em;flex-wrap:wrap;align-content:center}.hint b{color:var(--tur)}
+.lead{display:flex;align-items:center;gap:8px;padding:0 10px 0 12px}.hint{flex:1;min-width:0;font-size:15px;line-height:1.35;min-height:41px;align-content:center}.hint b{color:var(--tur)}
 .sortb{min-height:40px;padding:0 10px;font-size:14px;font-weight:600;border:1.5px solid #6676BE;border-radius:8px;white-space:nowrap}
 .chips{display:flex;gap:8px;flex-wrap:wrap;padding:6px 12px 0}.chip{min-height:36px;padding:0 10px;background:#fff;color:var(--blk);border-radius:7px;font-weight:700;font-size:15px;white-space:nowrap}.chip .H,.chip .D{color:var(--red)}.chip.sp{background:var(--tur)}
 .hand{--cw:clamp(50px,15.5vw,68px);padding:18px 12px 8px}.hand.multi{gap:8px}.rw{justify-content:center}.disc .rw{justify-content:flex-start}
@@ -236,4 +236,17 @@ dialog::backdrop{background:rgba(10,15,45,.66)}dialog[open]{animation:up .2s cub
 @media (prefers-reduced-motion:no-preference){[data-rush="me rush"] .dock .ring{animation:beat 1s ease-out infinite}}}
 @keyframes beat{0%{scale:1.22}60%,100%{scale:1}}
 /* ป้าย "ตาสุดท้าย" ขึ้นมาแล้วแถบบนแน่น: ตัดของที่ดูที่อื่นได้ออกก่อน */
-@media (max-width:640px){.bar:has(.last) :is(.room,.dir>span){display:none}}@media (max-width:389px){.bar:has(.last) .score-b small{display:none}}
+@media (max-width:640px){.bar:has(.last) :is(.room,.dir>span){display:none}}@media (max-width:430px){.bar:has(.last) .score-b small{display:none}.score-b.long{gap:4px}.score-b.long b{font-size:17px}.score-b.long small{font-size:12px}}
+/* สรุปรอบ: ไพ่ที่เหลือในมือ + ที่มาของแต้มสุทธิ */
+.sum .calc{grid-column:2/-1;margin-top:7px;font-size:15px;color:#3F486E}.calc p b{color:var(--ink)}
+.cnt{display:flex;flex-wrap:wrap;gap:6px 5px;margin:4px 0 6px;--cw:32px}.cnt>span{display:grid;justify-items:center}.cnt b{font:700 14px/1.5 Mali,sans-serif;color:#3F486E}
+/* ฝากเข้าชุดใคร: ป้ายและกรอบไพ่ใช้สีประจำตัวของเจ้าของชุด (สีเดียวกับวงกลมหน้าชื่อ) */
+.lays{display:flex;flex-wrap:wrap;gap:8px 16px;margin:4px 0 6px}.lay{display:grid;gap:5px;justify-items:start;align-content:start;min-width:0}.lay .to{background:var(--c);color:var(--ink);font-weight:700;border-radius:5px;padding:0 9px;overflow-wrap:anywhere}.lay .cnt{margin:3px 0 0 3px;gap:6px 9px}.lay .card{outline:3px solid var(--c)}
+.calc details{margin-bottom:4px}.calc summary{cursor:pointer;min-height:32px;align-content:center;font-weight:600;text-decoration:underline;text-underline-offset:3px}.calc summary:focus-visible{outline-color:var(--ink)}
+.calc .eq{display:flex;flex-wrap:wrap;gap:0 7px;align-items:baseline}.calc .eq b{font:700 17px Mali,sans-serif}.sum h1+.note{margin-top:4px}
+.sum .rows .tot{align-self:start}.sum .lt{display:inline-block;border-radius:5px;padding:0 7px;font-size:14px;line-height:1.6;white-space:nowrap;vertical-align:2px;background:#FBE3EC;color:#8C1348}.sum .lt.t2{background:#B31D5E;color:#fff}.sum .lt.t1{background:#F5BCD2}
+@media (max-width:479px){.sum:not(.fin) .rows :is(.calc,.why){grid-column:1/-1}.sum:not(.fin) .ava{grid-row:1/3}.sum:not(.fin) .tot{grid-area:2/2/auto/-1;text-align:left}.sum .why{margin-top:5px}}
+/* หน้ายาวขึ้นเพราะโชว์ไพ่ทุกคน: ปุ่มแจกรอบต่อไปติดขอบล่างไว้เสมอ */
+.sum .foot{position:sticky;bottom:0;z-index:3;background:var(--paper);margin:0 -20px -20px -13px;padding:10px 20px calc(12px + var(--sab)) 13px;border-top:1px solid var(--rule);border-radius:0 0 6px 0}
+@media (max-width:374px){.sum .foot{gap:8px}.sum .foot .btn{flex:1 1 0;padding:0 4px;font-size:15px}}
+@media (max-height:480px){.sum .foot{padding-block:6px calc(6px + var(--sab))}.sum .foot .btn{min-height:44px}.sum:not(.fin) h1{font-size:28px}}
