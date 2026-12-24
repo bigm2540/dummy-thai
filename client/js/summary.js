@@ -1,0 +1,41 @@
+// ตรรกะหน้าสรุปรอบ: อ่าน lastSummary แล้วบอกว่าต้องแสดงอะไร (ไม่แตะ DOM, ui.js เป็นคนวาด)
+// s = view.lastSummary · end = เหตุการณ์จบรอบ (KNOCK / KNOCK_NGOH / STOCK_OUT) · nameOf คืนชื่อที่กันอักขระแล้ว
+export const KNOCK = { normal: 'น็อค', dark: 'น็อคมืด', color: 'น็อคสี', darkColor: 'น็อคมืดสี' };
+export const knockName = (note) => KNOCK[/\((\w+)\)/.exec(note || '')?.[1]] || 'น็อค';
+export const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
+// เลขในสมการ: ไม่ใส่ + แต่ใช้เครื่องหมายลบตัวยาว
+export const flat = (n) => (n < 0 ? `−${-n}` : `${n}`);
+export const isFool = (x) => x.breakdown.some((q) => q.type === 'KNOCK_NGOH' && q.amount < 0);
+export const tierOf = (x) => x.breakdown.find((q) => q.tier != null)?.tier;
+// ไพ่ที่เหลือของคนน็อคคือ "ใบปิด" · กองหมดไม่มีใครน็อค ไพ่ที่เหลือคือไพ่ค้าง
+export const isShut = (s, end, x) => end?.type !== 'STOCK_OUT' && x.playerId === s.winnerId;
+
+// หัวเรื่อง: ใครชนะ ชนะแบบไหน คำอธิบาย และใบที่ใช้ปิด (ถ้ามี)
+export function heroText(s, end, nameOf) {
+  const win = s.rows.find((x) => x.playerId === s.winnerId);
+  const out = end?.type === 'STOCK_OUT';
+  const fool = s.rows.find(isFool);
+  const how = !end ? 'ชนะ' : out ? 'แต้มสูงสุด' : knockName(end.note);
+  const got = win.breakdown.find((q) => q.type === end?.type)?.amount;
+  const mult = end?.mult > 1 ? `คูณ ${end.mult} ` : '';
+  const even = out && win.hand ? s.rows.filter((x) => x !== win && x.net === win.net) : [];
+  const sub = even.length ? `กองหมด สุทธิเท่ากับ${even.map((x) => nameOf(x.playerId)).join('กับ')} ระบบสุ่มให้ชนะ`
+    : out ? 'กองหมด ไม่มีใครน็อค จึงไม่มีใบปิด'
+      : fool ? `${nameOf(fool.playerId)}โง่ จ่ายแทนทั้งวง`
+        : got ? `${mult}ได้แต้มน็อค ${sign(got)}` : '';
+  return { winnerId: win.playerId, how, sub, shutCard: !out && win.hand?.length === 1 ? win.hand[0] : null };
+}
+
+// บอกว่าทำไมใครเสียน้อยเสียมาก
+export function whyRank(s, end, nameOf) {
+  if (!end || !s.rows[0].hand) return ''; // เซิร์ฟเวอร์รุ่นก่อนยังไม่ส่งไพ่มา
+  if (end.type === 'KNOCK_NGOH') return 'รอบนี้ไม่ต้องเทียบแต้มสุทธิ เพราะมีคนโง่จ่ายแทนทั้งวง';
+  const lose = s.rows.filter((x) => x.playerId !== s.winnerId);
+  const open = lose.filter((x) => !x.dark);
+  const ties = [...new Set(open.map((x) => x.net))]
+    .map((n) => open.filter((x) => x.net === n))
+    .filter((g) => g.length > 1)
+    .map((g) => ` ${g.map((x) => nameOf(x.playerId)).join('กับ')}สุทธิเท่ากันที่ ${flat(g[0].net)} ระบบสุ่มลำดับให้`)
+    .join('');
+  return `คนแพ้เทียบแต้มสุทธิกัน มากสุดเสียน้อย น้อยสุดเสียมาก${lose.some((x) => x.dark) ? ' ส่วนคนมืด (ไม่เคยเกิดเลย) เสียมากทันที' : ''}${ties}`;
+}

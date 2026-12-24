@@ -237,19 +237,49 @@ dialog::backdrop{background:rgba(10,15,45,.66)}dialog[open]{animation:up .2s cub
 @keyframes beat{0%{scale:1.22}60%,100%{scale:1}}
 /* ป้าย "ตาสุดท้าย" ขึ้นมาแล้วแถบบนแน่น: ตัดของที่ดูที่อื่นได้ออกก่อน */
 @media (max-width:640px){.bar:has(.last) :is(.room,.dir>span){display:none}}@media (max-width:430px){.bar:has(.last) .score-b small{display:none}.score-b.long{gap:4px}.score-b.long b{font-size:17px}.score-b.long small{font-size:12px}}
-/* สรุปรอบ: ไพ่ที่เหลือในมือ + ที่มาของแต้มสุทธิ */
-.sum .calc{grid-column:2/-1;margin-top:7px;font-size:15px;color:#3F486E}.calc p b{color:var(--ink)}
-.cnt{display:flex;flex-wrap:wrap;gap:6px 5px;margin:4px 0 6px;--cw:32px}.cnt>span{display:grid;justify-items:center}.cnt b{font:700 14px/1.5 Mali,sans-serif;color:#3F486E}
-/* ฝากเข้าชุดใคร: ป้ายและกรอบไพ่ใช้สีประจำตัวของเจ้าของชุด (สีเดียวกับวงกลมหน้าชื่อ) */
-.lays{display:flex;flex-wrap:wrap;gap:8px 16px;margin:4px 0 6px}.lay{display:grid;gap:5px;justify-items:start;align-content:start;min-width:0}.lay .to{background:var(--c);color:var(--ink);font-weight:700;border-radius:5px;padding:0 9px;overflow-wrap:anywhere}.lay .cnt{margin:3px 0 0 3px;gap:6px 9px}.lay .card{outline:3px solid var(--c)}
-.calc details{margin-bottom:4px}.calc summary{cursor:pointer;min-height:32px;align-content:center;font-weight:600;text-decoration:underline;text-underline-offset:3px}.calc summary:focus-visible{outline-color:var(--ink)}
-.calc .eq{display:flex;flex-wrap:wrap;gap:0 7px;align-items:baseline}.calc .eq b{font:700 17px Mali,sans-serif}.sum h1+.note{margin-top:4px}
-.sum .rows .tot{align-self:start}.sum .lt{display:inline-block;border-radius:5px;padding:0 7px;font-size:14px;line-height:1.6;white-space:nowrap;vertical-align:2px;background:#FBE3EC;color:#8C1348}.sum .lt.t2{background:#B31D5E;color:#fff}.sum .lt.t1{background:#F5BCD2}
-@media (max-width:479px){.sum:not(.fin) .rows :is(.calc,.why){grid-column:1/-1}.sum:not(.fin) .ava{grid-row:1/3}.sum:not(.fin) .tot{grid-area:2/2/auto/-1;text-align:left}.sum .why{margin-top:5px}}
-/* หน้ายาวขึ้นเพราะโชว์ไพ่ทุกคน: ปุ่มแจกรอบต่อไปติดขอบล่างไว้เสมอ */
-.sum .foot{position:sticky;bottom:0;z-index:3;background:var(--paper);margin:0 -20px -20px -13px;padding:10px 20px calc(12px + var(--sab)) 13px;border-top:1px solid var(--rule);border-radius:0 0 6px 0}
-@media (max-width:374px){.sum .foot{gap:8px}.sum .foot .btn{flex:1 1 0;padding:0 4px;font-size:15px}}
-@media (max-height:480px){.sum .foot{padding-block:6px calc(6px + var(--sab))}.sum .foot .btn{min-height:44px}.sum:not(.fin) h1{font-size:28px}}
+/* ---------- สรุปรอบ ---------- */
+/* หัวเรื่องอยู่บนเสื่อ ผลทั้งวงอยู่บนกระดาษใบเดียว ปุ่มติดขอบล่าง */
+.rs{--amt:74px;min-height:100dvh;display:grid;grid-template:"hero" auto "board" 1fr "foot" auto/minmax(0,1fr);align-items:start;padding:var(--sat) var(--sar) 0 var(--sal)}
+.rs>*{min-width:0}.rs-hero,.rs-board{width:100%;max-width:596px;justify-self:center}.rs>.snd{position:absolute;z-index:2;right:calc(6px + var(--sar));top:calc(6px + var(--sat));font-size:24px}
+.rs-hero{grid-area:hero;display:flex;align-items:center;gap:20px;padding:14px 54px 14px 26px;--cw:70px}
+.rs-hero>.card{rotate:-7deg;box-shadow:0 0 0 1px rgba(23,28,58,.28),0 7px 0 -1px rgba(9,14,44,.4)}.rs-hero>.ava{width:62px;height:62px;font-size:32px}.rs-hero>.ava.bot{border-radius:18px;font-size:40px}
+.rs-hero>div{min-width:0}.rs-hero h1{font-family:Mali,Anuphan,sans-serif;font-size:21px;line-height:1.3;overflow-wrap:anywhere}.rs-hero h1 span,.rs-hero h1 b{display:block}.rs-hero h1 b{font-size:clamp(38px,11.5vw,50px);line-height:1.3;margin-top:3px;color:var(--tur);white-space:nowrap}
+.rs-hero p{margin-top:5px;font-size:16px;color:#E3E8FF;overflow-wrap:anywhere;text-wrap:balance}
+.new .rs-hero>.card{animation:slap .3s cubic-bezier(.2,.9,.3,1) backwards}@keyframes slap{from{transform:translateY(-40px) rotate(14deg) scale(1.35);opacity:0}}
+/* เส้นชมพูของกระดาษย้ายมากั้นช่องตัวเลข ทุกแต้มจึงตรงแนวเดียวกันทั้งใบ */
+.rs-board{grid-area:board;width:calc(100% - 24px);margin:0 0 16px;padding:0;background:var(--paper) linear-gradient(#F7C3D8,#F7C3D8) right calc(var(--amt) + 39px) top/2px 100% no-repeat;border-radius:8px;container-type:inline-size}
+.rs-cap{display:flex;align-items:center;justify-content:space-between;padding:4px 14px 4px 16px;background:var(--paper);border-bottom:2px solid var(--rule);border-radius:8px 8px 0 0}.rs-cap h2{font-size:18px}
+.rs-board li{list-style:none}.rs-board ol>li+li{border-top:1px solid var(--rule)}
+.rs summary{display:block;cursor:pointer;list-style:none}.rs summary::-webkit-details-marker{display:none}.rs summary:focus-visible{outline-color:var(--ink);outline-offset:-3px;box-shadow:none}
+.rs-row{display:grid;grid-template-columns:auto minmax(0,1fr) var(--amt) 14px;align-items:center;column-gap:10px;padding:10px 10px 11px 14px}.rs-row>.amt,.rs-row>.chev{grid-row:1/3}.rs-row>.amt{grid-column:3}.rs-row>.chev{grid-column:4}
+.rs-row>.ava{width:38px;height:38px;font-size:18px;align-self:start}.rs-row>.ava.bot{border-radius:11px;font-size:25px}
+.rs .nm{display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;font-weight:700;font-size:18px;line-height:1.35}.rs .nm>span{min-width:0;overflow-wrap:anywhere}.rs .cr{color:#B87400;font-size:17px}
+/* ปากกาไฮไลต์ชื่อเรา */
+.rs .me .nm>span{background:linear-gradient(transparent 48%,#FFDD85 48% 92%,transparent 92%);padding:0 5px;margin-left:-5px}
+.rs .held{margin-top:4px}
+/* แถบสมการ: เกิดชิดซ้าย สุทธิชิดขวาทุกแถว ไล่สายตาเทียบสุทธิลงมาได้ตรง ๆ · สุทธิใช้สีหมึก ไม่ปนกับเขียวแดงของแต้มรอบนี้ */
+.rs .eq{grid-column:1/3;grid-row:2;display:grid;grid-template-columns:minmax(max-content,56fr) auto minmax(max-content,60fr) auto minmax(max-content,70fr);align-items:baseline;column-gap:4px;max-width:290px;margin-top:8px;padding:2px 8px;border-radius:6px;background:#E9EEFB;font-size:14px;line-height:1.6;color:#4A5378;white-space:nowrap;font-variant-numeric:tabular-nums}.rs .eq i{font-style:normal}.rs .eq b{font-weight:600}.rs .eq .eq-net{text-align:right;color:var(--ink);font-weight:600}.rs .eq .eq-net b{font-size:17px;font-weight:700;line-height:1}
+@container (max-width:345px){.rs .eq{grid-column:1/-1;max-width:none}.rs-row>.amt,.rs-row>.chev{grid-row:1}}
+.rs .held .minis{--cw:27px;--step:min(19px,(100cqi - var(--amt) - 143px)/max(1,var(--n) - 1));padding-left:1px}.rs .held .card+.card{margin-left:calc(var(--step) - var(--cw))}
+.rs .amt{display:grid;justify-items:end;text-align:right;font-size:14px;line-height:1.4;color:#4A5378;white-space:nowrap}.rs .amt b{font:700 30px/1.15 Mali,sans-serif}.rs .amt .pos,.rs .amt .neg{font-weight:700}
+.rs .chev{font-size:14px;color:#6B769F;transition:rotate .16s}.rs [open] .chev{rotate:180deg}
+.rs .lt{font-style:normal;border-radius:5px;padding:0 7px;font-size:14px;line-height:1.6;white-space:nowrap;background:#FBE3EC;color:#8C1348}.rs .lt.t1{background:#F5BCD2}.rs .lt.t2{background:#B31D5E;color:#fff}
+.rs-more{padding:0 34px 16px 14px}.rs-more h3{font-size:14px;font-weight:600;color:#4A5378;margin-top:8px}.rs-more h3+.led{margin-top:2px}
+.led li{display:grid;grid-template-columns:minmax(0,1fr) var(--amt);column-gap:10px;align-items:baseline;padding:4px 0;font-size:16px;line-height:1.45}.led .lb{overflow-wrap:anywhere}.led li>b{font-size:17px;font-variant-numeric:tabular-nums;text-align:right}
+.led li{color:var(--ink)}.led .pos>b{color:#0E7A56}.led .neg>b{color:#C21F4E}.led .ttl{font-weight:700;border-top:1px solid var(--rule);margin-top:4px;padding-top:7px}.led .ttl>b{font-size:20px}
+.cd{font-weight:700;white-space:nowrap;color:var(--blk)}.cd.H,.cd.D{color:var(--red)}.four .cd.D{color:#1769D1}.four .cd.C{color:#137A4B}.cd .ico{display:inline-block;font-size:.8em;margin-left:2px;vertical-align:-.04em}
+.cnt{display:flex;flex-wrap:wrap;gap:6px 5px;margin:4px 0 2px;--cw:32px}.cnt>span{display:grid;justify-items:center}.cnt b{font-size:14px;color:#3F486E}
+/* ฝากเข้าชุดใคร: ป้ายและกรอบไพ่ใช้สีประจำตัวของเจ้าของชุด (สีเดียวกับรูปหน้าชื่อ) */
+.lay .to{background:var(--c);font-weight:700;border-radius:5px;padding:0 8px}.lay .cnt{margin:6px 0 2px 3px;gap:7px 9px}.lay .card{outline:3px solid var(--c)}
+.rs-board>.note{position:relative;background:var(--paper);border-top:2px solid var(--rule);border-radius:0 0 8px 8px;padding:10px 16px 12px}
+.rs-foot{grid-area:foot;position:sticky;bottom:0;z-index:3;display:flex;gap:10px;align-self:end;background:var(--deep);padding:10px max(12px,50% - 298px) max(12px,var(--sab))}.rs-foot .btn{flex:1 1 0;min-height:52px;padding:0 8px}.rs-foot .go{flex-grow:1.5}.rs-foot .waitline{min-height:52px;display:grid;place-items:center}
+@media (max-width:374px){.rs{--amt:64px}.rs-hero{gap:14px;padding-left:18px;--cw:58px}.rs-foot .btn{font-size:15px}}
+/* จอกว้างหรือแนวนอน: ผู้ชนะกับปุ่มอยู่ซ้าย กระดาษอยู่ขวาแล้วเลื่อนในตัวเอง */
+@media (min-width:700px){.rs{--amt:92px;height:100dvh;grid-template:"hero board" 1.1fr "foot board" .9fr/minmax(250px,330px) minmax(0,560px);justify-content:center;column-gap:clamp(12px,4vw,56px);padding:var(--sat) calc(16px + var(--sar)) var(--sab) calc(16px + var(--sal))}
+.rs-hero{align-self:end;flex-direction:column;align-items:flex-start;gap:clamp(8px,4vh,26px);padding:0 0 clamp(10px,3vh,26px) 6px;--cw:clamp(56px,13vh,112px)}.rs-hero h1{font-size:24px}.rs-hero h1 b{font-size:clamp(40px,8.5vh,62px)}
+.rs-board{align-self:center;width:100%;margin:12px 0;max-height:calc(100dvh - 24px - var(--sat) - var(--sab));overflow:auto;scrollbar-width:thin}.rs-cap{position:sticky;top:0;z-index:2}
+.rs-foot{align-self:start;position:static;background:none;margin:0;padding:0}.rs>.snd{right:auto;left:calc(8px + var(--sal))}}
+@media (min-width:700px) and (max-height:480px){.rs-hero{flex-direction:row;align-items:center;gap:16px}.rs-hero h1{font-size:19px}.rs-hero h1 b{font-size:36px}.rs-hero p{font-size:15px}}
 /* ---------- บอท ---------- */
 .tabs{grid-template-columns:1fr 1fr 1.25fr}.tabs button{padding:0 4px;white-space:nowrap}
 .ava.bot{border-radius:9px;font-size:20px}

@@ -426,11 +426,11 @@ export function knock(s, pid, faceDownCardId, rng = Math.random) {
 // กองจั่วหมด ไม่มีคนน็อค → คนแต้มสุทธิสูงสุดชนะ (ไล่อันดับเหมือนน็อคปกติ ×1)
 // แต้มเท่ากัน → สุ่มตัดสิน (เฉพาะคู่ที่เท่า) · อมสเปโต: ทุกคนที่ถือ รวมผู้ชนะ (ไม่ได้เกิด=เสียอม)
 function endRoundStockOut(s, rng = Math.random) {
-  const ranked = s.playerIds.map((id) => ({
+  const ranked = score.sortByNet(s.playerIds.map((id) => ({
     id,
     net: score.playerNet({ melded: cardsPlacedBy(s, id), hand: s.hands[id] }, s.headId),
     forcedBig: !s.playerStates[id].hasMelded,
-  })).sort((a, b) => b.net - a.net || (rng() < 0.5 ? -1 : 1)); // เท่ากัน → สุ่ม
+  })), rng); // เท่ากัน → สุ่ม
   const winner = ranked[0].id;
   s.winnerId = winner;
   const losers = ranked.slice(1);

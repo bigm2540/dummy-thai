@@ -68,6 +68,11 @@ export function payOne(fromId, toId, amount) {
   ];
 }
 
+// เรียง net มาก→น้อย · เสมอ → จับสลากคนละใบก่อนเรียง ทุกคนมีโอกาสเท่ากันแม้เสมอกัน 3-4 คน
+export function sortByNet(list, rng = Math.random) {
+  return list.map((l) => ({ l, lot: rng() })).sort((a, b) => b.l.net - a.l.net || a.lot - b.lot).map((x) => x.l);
+}
+
 // ---------- จัดอันดับผู้แพ้ ----------
 // losers: [{ id, net, forcedBig }]  (forcedBig=true ถ้าโง่/มืด)
 // คืน { [id]: tierAmount } (ก่อนคูณตัวคูณน็อค)
@@ -82,7 +87,7 @@ export function rankLosers(losers, config = DEFAULT_CONFIG, rng = Math.random) {
   for (const l of forced) result[l.id] = bigTier; // โง่/มืด = เสียมากเสมอ
 
   // ที่เหลือ: เรียง net มาก→น้อย (เสมอ → สุ่ม) ลงช่องที่เหลือ เริ่มจากเสียน้อย
-  const sorted = [...rest].sort((a, b) => b.net - a.net || (rng() < 0.5 ? -1 : 1));
+  const sorted = sortByNet(rest, rng);
   const restTiers = tiers.slice(0, rest.length); // ช่องที่เหลือ (เริ่มจากเสียน้อย)
   sorted.forEach((l, i) => { result[l.id] = restTiers[i]; });
 

@@ -5,7 +5,7 @@ import {
   DEFAULT_CONFIG,
   deadwoodPoints, meldedPoints, playerNet,
   collectFromOthers, payToOthers, payOne,
-  rankLosers, placementNormal, placementNgoh,
+  rankLosers, sortByNet, placementNormal, placementNgoh,
   aggregate, isZeroSum, toMoney,
 } from '../server/game/scoring.js';
 
@@ -165,4 +165,13 @@ test('doc 07 §3 — A น็อค + เกิดหัว + D อมสเป�
   assert.equal(totals.C, -2);
   assert.equal(totals.D, -7);
   assert.ok(isZeroSum(totals));
+});
+
+test('แต้มเท่ากัน 2, 3, 4 คน: ทุกคนมีโอกาสได้แต่ละลำดับเท่ากัน', () => {
+  let x = 7; const rng = () => { x = (x * 48271) % 2147483647; return x / 2147483647; }; const N = 30000;
+  for (const size of [2, 3, 4]) {
+    const list = ['A', 'B', 'C', 'D'].slice(0, size).map((id) => ({ id, net: 10 })); const hit = {};
+    for (let n = 0; n < N; n++) sortByNet(list, rng).forEach((l, i) => { hit[l.id + i] = (hit[l.id + i] || 0) + 1; });
+    for (const l of list) for (let i = 0; i < size; i++) assert.ok(Math.abs(hit[l.id + i] / N - 1 / size) < 0.02, `${size} คน ${l.id} ลำดับ ${i}`);
+  }
 });

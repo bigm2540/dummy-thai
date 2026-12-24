@@ -1,0 +1,80 @@
+// หน้าสรุปรอบ: ข้อความที่ผู้เล่นเห็น และตัวเลข เกิด − ค้าง = สุทธิ
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { flat, sign, knockName, isShut, heroText, whyRank } from '../client/js/summary.js';
+import * as rm from '../server/room/roomManager.js';
+import { botMove } from '../server/game/bot.js';
+import { buildDeck, shuffle } from '../server/game/deck.js';
+
+const nameOf = (id) => ({ p1: 'คุณ', p2: 'โต้ง', p3: 'ปอ', p4: 'มิ้นท์' })[id];
+const card = { id: 'S9', suit: 'S', rank: '9' };
+const row = (playerId, net, extra = {}) => ({ playerId, net, dark: false, hand: [card], breakdown: [], ...extra });
+const knock = { type: 'KNOCK', note: 'knock (dark)', mult: 2 };
+const out = { type: 'STOCK_OUT' };
+
+test('ตัวเลขใช้เครื่องหมายลบตัวยาว และสมการไม่ใส่ +', () => {
+  assert.deepEqual([flat(45), flat(0), flat(-10)], ['45', '0', '−10']);
+  assert.deepEqual([sign(8), sign(0), sign(-6)], ['+8', '0', '−6']);
+  assert.equal(knockName('x (darkColor)'), 'น็อคมืดสี');
+  assert.equal(knockName(undefined), 'น็อค');
+});
+
+test('น็อค: คนชนะได้ใบปิด พร้อมตัวคูณและแต้มน็อค', () => {
+  const s = { winnerId: 'p1', rows: [row('p1', 60, { breakdown: [{ type: 'KNOCK', amount: 12 }] }), row('p2', 10)] };
+  assert.deepEqual(heroText(s, knock, nameOf), { winnerId: 'p1', how: 'น็อคมืด', sub: 'คูณ 2 ได้แต้มน็อค +12', shutCard: card });
+  assert.ok(isShut(s, knock, s.rows[0]));
+  assert.ok(!isShut(s, knock, s.rows[1]));
+});
+
+test('กองหมด: ไม่มีใบปิด และถ้าสุทธิเท่าผู้ชนะต้องบอกว่าเท่ากับใคร', () => {
+  const s = { winnerId: 'p1', rows: [row('p1', 20), row('p2', 5)] };
+  const solo = heroText(s, out, nameOf);
+  assert.equal(solo.shutCard, null);
+  assert.equal(solo.sub, 'กองหมด ไม่มีใครน็อค จึงไม่มีใบปิด');
+  assert.ok(!isShut(s, out, s.rows[0]));
+  s.rows.push(row('p3', 20), row('p4', 20));
+  assert.equal(heroText(s, out, nameOf).sub, 'กองหมด สุทธิเท่ากับปอกับมิ้นท์ ระบบสุ่มให้ชนะ');
+});
+
+test('มีคนโง่: บอกว่าใครจ่าย และไม่ต้องเทียบแต้มสุทธิ', () => {
+  const end = { type: 'KNOCK_NGOH', note: 'ngoh (normal)' };
+  const s = { winnerId: 'p1', rows: [row('p1', 40), row('p2', 0, { breakdown: [{ type: 'KNOCK_NGOH', amount: -9 }] })] };
+  assert.equal(heroText(s, end, nameOf).sub, 'โต้งโง่ จ่ายแทนทั้งวง');
+  assert.match(whyRank(s, end, nameOf), /ไม่ต้องเทียบ/);
+});
+
+test('คนแพ้สุทธิเท่ากัน: บอกชื่อ ส่วนคนมืดไม่นับว่าเท่า', () => {
+  const s = { winnerId: 'p1', rows: [row('p1', 50), row('p2', -5), row('p3', -5), row('p4', -5, { dark: true })] };
+  const why = whyRank(s, knock, nameOf);
+  assert.ok(why.includes('คนมืด'));
+  assert.ok(why.endsWith(' โต้งกับปอสุทธิเท่ากันที่ −5 ระบบสุ่มลำดับให้'));
+});
+
+test('ข้อมูลไม่ครบ (ไม่มีเหตุการณ์จบ หรือเซิร์ฟเวอร์รุ่นก่อน) ไม่พัง', () => {
+  const s = { winnerId: 'p1', rows: [row('p1', 0, { hand: undefined }), row('p2', 0, { hand: undefined })] };
+  assert.equal(heroText(s, undefined, nameOf).how, 'ชนะ');
+  assert.equal(heroText(s, out, nameOf).sub, 'กองหมด ไม่มีใครน็อค จึงไม่มีใบปิด');
+  assert.equal(whyRank(s, knock, nameOf), '');
+});
+
+test('จำลองจบรอบจริง 200 รอบ: เกิด − ค้าง = สุทธิ ทุกแถว และคนน็อคมีใบปิดเสมอ', () => {
+  let x = 11; const rng = () => { x = (x * 48271) % 2147483647; return x / 2147483647; };
+  const deck = () => shuffle(buildDeck(), rng);
+  const ends = {};
+  for (let n = 0; n < 200; n++) {
+    const room = rm.createRoom({ hostName: 'A' });
+    for (const name of ['B', 'C', 'D']) rm.joinRoom(room, { name });
+    rm.startGame(room, { deck: deck() });
+    for (let step = 0; !room.awaitingNextRound; step++) {
+      assert.ok(step < 2000, 'รอบไม่จบ');
+      const pid = room.round.playerIds[room.round.currentSeat];
+      rm.applyAction(room, pid, ...botMove(rm.getRoomView(room, pid).round, 'mid', rng));
+    }
+    const s = room.lastSummary; const end = room.round.events.find((e) => /KNOCK|STOCK/.test(e.type));
+    for (const r of s.rows) assert.equal(r.laidPoints - r.handPoints, r.net);
+    const hero = heroText(s, end, (id) => id);
+    assert.equal(Boolean(hero.shutCard), end.type !== 'STOCK_OUT', end.type);
+    ends[end.type] = (ends[end.type] || 0) + 1;
+  }
+  assert.ok(ends.KNOCK > 0);
+});
