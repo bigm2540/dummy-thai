@@ -457,7 +457,15 @@ document.addEventListener('click', (e) => {
 
 // ---------- ลากไพ่: จัดมือ / วางที่กอง = ทิ้ง / วางที่ชุด = ฝาก ----------
 const drag = { just: false };
-app.addEventListener('pointerdown', (e) => { const el = e.target.closest('[data-hand]'); if (!el || e.button) return; Object.assign(drag, { id: el.dataset.hand, el, x: e.clientX, y: e.clientY, pid: e.pointerId, ghost: null }); });
+// เก็บใบที่ลอยตามนิ้วให้หมดเสมอ ไม่ว่าการลากจะจบแบบไหน
+function dropGhost() {
+  drag.id = null; drag.ghost = null; $$('.card.drag').forEach((x) => x.remove());
+  $$('.drop').forEach((x) => x.classList.remove('drop')); $$('.gone').forEach((x) => x.classList.remove('gone'));
+}
+// นิ้วแรกแตะใหม่ทั้งที่ยังมีการลากค้าง = จังหวะยกนิ้วครั้งก่อนหายไป (สลับแอป ปัดขอบจอ) ให้ล้างก่อน
+addEventListener('pointerdown', (e) => { if (drag.id && e.isPrimary) dropGhost(); }, true);
+// ลากได้ทีละใบ นิ้วที่สองที่แตะไพ่ระหว่างลากไม่นับ
+app.addEventListener('pointerdown', (e) => { const el = e.target.closest('[data-hand]'); if (!el || e.button || drag.id) return; Object.assign(drag, { id: el.dataset.hand, el, x: e.clientX, y: e.clientY, pid: e.pointerId, ghost: null }); });
 addEventListener('pointermove', (e) => {
   if (!drag.id || e.pointerId !== drag.pid) return;
   if (!drag.ghost) {
@@ -465,6 +473,8 @@ addEventListener('pointermove', (e) => {
     if (!drag.el.isConnected) drag.el = $(`[data-hand="${drag.id}"]`); if (!drag.el) { drag.id = null; return; }
     const b = drag.el.getBoundingClientRect(); drag.ghost = drag.el.cloneNode(true); drag.ghost.classList.add('drag'); drag.ghost.removeAttribute('data-hand'); Object.assign(drag.ghost.style, { width: `${b.width}px`, height: `${b.height}px` });
     drag.ox = b.width / 2; drag.oy = b.height * 0.7; drag.ghost.style.setProperty('--cw', `${b.width}px`); document.body.append(drag.ghost); mark();
+    // โต๊ะวาดใหม่ระหว่างลาก ไพ่ใบเดิมจะถูกเปลี่ยนตัว จึงให้ app ที่อยู่ถาวรรับจังหวะยกนิ้วแทน
+    try { app.setPointerCapture(e.pointerId); } catch { /* นิ้วถูกยกไปแล้ว */ }
   }
   drag.el = $(`[data-hand="${drag.id}"]`) || drag.el; drag.el.classList.add('gone');
   drag.ghost.style.transform = `translate(${e.clientX - drag.ox}px,${e.clientY - drag.oy}px)`;
@@ -477,9 +487,9 @@ function mark() {
   drag.can.forEach((id) => $(`[data-mid="${id}"]`)?.classList.add('drop')); $(`[data-hand="${drag.id}"]`)?.classList.add('gone');
 }
 function endDrag(e) {
-  if (!drag.id || e.pointerId !== drag.pid) return; const { id, ghost, can = [] } = drag; drag.id = null; if (!ghost) return;
-  ghost.remove(); drag.ghost = null; drag.just = true; setTimeout(() => { drag.just = false; }, 60); if (screen !== 'table') return; $$('.drop').forEach((x) => x.classList.remove('drop')); $$('.gone').forEach((x) => x.classList.remove('gone'));
-  if (e.type === 'pointercancel') { draw(); return; }
+  if (!drag.id || e.pointerId !== drag.pid) return; const { id, ghost, can = [] } = drag; dropGhost(); if (!ghost) return;
+  drag.just = true; setTimeout(() => { drag.just = false; }, 60); if (screen !== 'table') return;
+  if (e.type !== 'pointerup') { draw(); return; }
   const under = document.elementFromPoint(e.clientX, e.clientY); const mid = under?.closest('[data-mid]')?.dataset.mid; const r = view.round;
   if (mid && can.includes(mid)) { draw(); layTo(r.yourHand.find((q) => q.id === id), mid); return; }
   if (under?.closest('.pile') && r.allowedActions.includes('DISCARD')) { act('DISCARD', { cardId: id }); return; }
@@ -488,11 +498,13 @@ function endDrag(e) {
   draw();
 }
 addEventListener('pointerup', endDrag); addEventListener('pointercancel', endDrag);
+app.addEventListener('lostpointercapture', (e) => { if (e.target === app) endDrag(e); });
+addEventListener('blur', dropGhost); document.addEventListener('visibilitychange', () => { if (document.hidden) dropGhost(); });
 
 // ---------- วาด ----------
 function reset() { sel = new Set(); seen = 0; sort = 'set'; order = []; snap.counts = snap.turn = null; reveal = null; clearTimeout(revealTimer); flashQ.length = 0; closeSheet(); }
 function toLobby() { Net.session.clear(); view = null; asked = new Set(); reset(); lobby(); lockNet(); }
-function draw() { render(); lockNet(); paintClock(); }
+function draw() { render(); if (drag.ghost && screen !== 'table') dropGhost(); lockNet(); paintClock(); }
 function render() {
   if (!view) return lobby();
   if (view.status === 'WAITING') return waiting();
