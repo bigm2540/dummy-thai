@@ -5,7 +5,7 @@ export const isTurn = (v) => !!v?.round && v.round.status === 'PLAYING' && v.rou
 
 export function cues(prev, v) {
   if (!prev || prev.code !== v.code) return [];
-  if (v.status === 'WAITING') return prev.status === 'WAITING' && v.players.length > prev.players.length ? [['join', 0]] : [];
+  if (v.status === 'WAITING') return prev.status === 'WAITING' && v.players.some((p) => !prev.players.some((q) => q.id === p.id)) ? [['join', 0]] : [];
   const r = v.round; const o = prev.round; if (!r) return [];
   if (!o || (prev.awaitingNextRound && !v.awaitingNextRound)) return isTurn(v) ? [['deal', 0], ['turn', 0.75]] : [['deal', 0]];
   const out = []; let t = 0; const add = (n, d) => { out.push([n, t]); t += d; };

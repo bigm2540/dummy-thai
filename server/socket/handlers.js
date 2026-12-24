@@ -3,8 +3,14 @@
 // ออกแบบให้ inject io ได้ → เทสด้วย fake io โดยไม่ต้องเปิดเน็ตจริง
 
 import * as rm from '../room/roomManager.js';
+import { BOT_LEVELS } from '../game/bot.js';
+
+export const BOT_MIN_MS = 900;   // บอทคิดก้าวละ 0.9-1.8 วิ ให้คนดูทันว่าทำอะไร
+export const BOT_MAX_MS = 1800;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const humanOnline = (room) => room.players.some((p) => !p.bot && p.connected); // บอท connected ตลอด ไม่นับ
+const validBots = (v) => Array.isArray(v) && v.length < rm.MAX_PLAYERS && [...v].every((l) => BOT_LEVELS.includes(l));
 
 export function createGameServer(io) {
   const rooms = new Map();        // code -> room
@@ -13,6 +19,7 @@ export function createGameServer(io) {
   const hostTimers = new Map();   // `${code}:${pid}` -> Timeout (รอโอนสิทธิ์ host)
   const turnTimers = new Map();   // code -> Timeout (หมดเวลาต่อตา ห้องละ 1 ตัว)
   const emptyTimers = new Map();  // code -> Timeout (ทุกคนหลุด รอลบห้อง)
+  const botTimers = new Map();    // code -> Timeout (ก้าวถัดไปของบอท ห้องละ 1 ตัว)
 
   const keyOf = (code, pid) => `${code}:${pid}`;
 
@@ -40,6 +47,7 @@ export function createGameServer(io) {
     if (!room.players.length) { destroyRoom(code); return; }
     watchEmpty(room);
     armTurn(room);
+    armBot(room);
     send(room);
   }
 
@@ -51,6 +59,7 @@ export function createGameServer(io) {
   function destroyRoom(code) {
     clearTimer(turnTimers, code);
     clearTimer(emptyTimers, code);
+    clearTimer(botTimers, code);
     for (const timers of [graceTimers, hostTimers]) {
       for (const k of timers.keys()) if (k.startsWith(`${code}:`)) clearTimer(timers, k);
     }
@@ -61,7 +70,7 @@ export function createGameServer(io) {
   // ทุกคนหลุด → เริ่มนับลบห้อง (ไม่เริ่มนับใหม่ระหว่างทาง) · มีคนกลับมา → ยกเลิก
   function watchEmpty(room) {
     const { code } = room;
-    if (room.players.some((p) => p.connected)) { clearTimer(emptyTimers, code); return; }
+    if (humanOnline(room)) { clearTimer(emptyTimers, code); return; }
     if (emptyTimers.has(code)) return;
     const t = setTimeout(() => destroyRoom(code), room.settings.emptyRoomSeconds * 1000);
     t.unref?.(); // งานเก็บกวาดอย่างเดียว ไม่ต้องรั้งโปรเซสไว้
@@ -70,9 +79,12 @@ export function createGameServer(io) {
 
   // นาฬิกาต่อตา: roomManager เป็นคนคิดว่าเหลือเท่าไร ที่นี่แค่ตั้งปลุก
   function armTurn(room) {
-    const ms = rm.syncClock(room);
     clearTimer(turnTimers, room.code);
-    if (ms === null) return;
+    const botTurn = !!rm.botToPlay(room);
+    // บอทค้างตาเพราะไม่มีคนออนไลน์ → ล้างนาฬิกา คนกลับมาจะได้เริ่มนับใหม่
+    if (botTurn && !humanOnline(room)) { room.clock = null; return; }
+    const ms = rm.syncClock(room);
+    if (ms === null || botTurn) return; // ตาบอทไม่มีการเล่นแทน (บอทเดินเอง)
     const { round } = room;
     const { turnNo } = round;
     turnTimers.set(room.code, setTimeout(() => onTurnTimeout(room, round, turnNo), ms));
@@ -89,6 +101,27 @@ export function createGameServer(io) {
     } catch (e) {
       console.error(`เล่นแทนตอนหมดเวลาไม่สำเร็จ (ห้อง ${room.code}):`, e);
       send(room); // ส่งสถานะล่าสุดโดยไม่ตั้งปลุกใหม่ กันวนรัว
+    }
+  }
+
+  // ตาบอท → ตั้งให้เดิน 1 ก้าว · มีตัวรออยู่แล้วไม่ตั้งซ้อน/ไม่เริ่มนับใหม่ · ไม่มีคนดู → หยุด
+  function armBot(room) {
+    const { code } = room;
+    if (!rm.botToPlay(room) || !humanOnline(room)) { clearTimer(botTimers, code); return; }
+    if (botTimers.has(code)) return;
+    const dealing = room.round.turnNo === 1 && room.round.phase === 'DRAW' ? rm.DEAL_MS : 0;
+    const wait = BOT_MIN_MS + Math.random() * (BOT_MAX_MS - BOT_MIN_MS) + dealing;
+    botTimers.set(code, setTimeout(() => onBotStep(room), wait));
+  }
+
+  function onBotStep(room) {
+    botTimers.delete(room.code);
+    if (rooms.get(room.code) !== room || !humanOnline(room)) return;
+    try {
+      if (rm.playBot(room)) broadcast(room.code);
+    } catch (e) {
+      console.error(`บอทเดินไม่สำเร็จ (ห้อง ${room.code}):`, e);
+      send(room); // ไม่ตั้งใหม่ กันวนรัว (host ยังกดจบแมตช์ได้)
     }
   }
 
@@ -169,9 +202,12 @@ export function createGameServer(io) {
       }
     });
 
-    on('room:create', ({ name, moneyRate, turnSeconds }, cb) => {
+    on('room:create', ({ name, moneyRate, turnSeconds, bots }, cb) => {
+      if (bots !== undefined && !validBots(bots)) throw new Error('ข้อมูลบอทไม่ถูกต้อง'); // ตรวจก่อนเก็บห้อง
       const settings = { ...rm.DEFAULT_SETTINGS, turnSeconds: rm.cleanTurnSeconds(turnSeconds) };
       const r = rm.createRoom({ hostName: name, moneyRate, settings });
+      for (const level of bots ?? []) rm.addBot(r, level);
+      if (r.players.length === rm.MAX_PLAYERS) rm.startGame(r); // เล่นคนเดียวกับบอท 3 → แจกเลย
       rooms.set(r.code, r);
       const host = r.players[0];
       bindSocket(socket, r.code, host.id);
@@ -205,6 +241,17 @@ export function createGameServer(io) {
       reply(cb, true);
       broadcast(r.code);
     });
+
+    // บอท: เติม/เอาออกได้เฉพาะห้องรอ (roomManager ตรวจ) · ปรับระดับได้ทุกเมื่อ
+    const botCommand = (event, run) => on(event, (payload, cb) => {
+      const r = room(); requireHost(r);
+      run(r, payload);
+      reply(cb, true);
+      broadcast(r.code);
+    });
+    botCommand('bot:add', (r, { level }) => rm.addBot(r, level));
+    botCommand('bot:remove', (r, { id }) => rm.removeBot(r, id));
+    botCommand('bot:level', (r, { id, level }) => rm.setBotLevel(r, id, level));
 
     on('game:action', ({ type, payload }, cb) => {
       const r = room();
@@ -271,5 +318,5 @@ export function createGameServer(io) {
     });
   });
 
-  return { rooms, conns, graceTimers, hostTimers, turnTimers, emptyTimers, broadcast, destroyRoom };
+  return { rooms, conns, graceTimers, hostTimers, turnTimers, emptyTimers, botTimers, broadcast, destroyRoom };
 }

@@ -250,3 +250,27 @@ dialog::backdrop{background:rgba(10,15,45,.66)}dialog[open]{animation:up .2s cub
 .sum .foot{position:sticky;bottom:0;z-index:3;background:var(--paper);margin:0 -20px -20px -13px;padding:10px 20px calc(12px + var(--sab)) 13px;border-top:1px solid var(--rule);border-radius:0 0 6px 0}
 @media (max-width:374px){.sum .foot{gap:8px}.sum .foot .btn{flex:1 1 0;padding:0 4px;font-size:15px}}
 @media (max-height:480px){.sum .foot{padding-block:6px calc(6px + var(--sab))}.sum .foot .btn{min-height:44px}.sum:not(.fin) h1{font-size:28px}}
+/* ---------- บอท ---------- */
+.tabs{grid-template-columns:1fr 1fr 1.25fr}.tabs button{padding:0 4px;white-space:nowrap}
+.ava.bot{border-radius:9px;font-size:20px}
+.seg{display:inline-grid;grid-auto-flow:column;grid-auto-columns:auto;border:2px solid #8C9AC9;border-radius:9px;background:#fff;overflow:hidden;flex:none}
+.seg button{min-height:44px;padding:0 9px;font-size:15px;font-weight:600;color:#3F486E;white-space:nowrap}.seg button+button{border-left:1px solid #C3CFE9}
+.seg button:hover:not([aria-pressed=true]){background:#EEF2FD}.seg [aria-pressed=true]{background:var(--ink);color:#fff;font-weight:700}.seg button:focus-visible{outline-offset:-3px;outline-color:var(--pink);box-shadow:none}
+.bots ul,.botset ul{display:grid;gap:8px}.bots li,.botset li{display:flex;align-items:center;gap:10px}.bots .nm,.botset .nm{flex:1;min-width:0;font-weight:700;font-size:17px;white-space:nowrap}
+.lvn{margin-top:4px;font-size:14px}.lvn b{color:var(--ink)}
+.tipbot{display:flex;gap:8px;align-items:center}.tipbot .ico{font-size:20px;color:var(--pink)}
+.pips{display:inline-flex;gap:3px;vertical-align:middle}.pips i{width:7px;height:7px;border-radius:50%;border:1.5px solid currentColor}.pips .f{background:currentColor}
+.seat .sc{display:flex;align-items:center;gap:7px}.seat .bi{display:inline-block;font-size:15px;margin-right:4px;vertical-align:-2px}.wide .seat .bi{display:none}
+@media (max-width:1000px){.wide .left .seat .bi,.wide .right .seat .bi{display:inline-block}}
+.seats .isbot{flex-wrap:wrap}.seats .del{color:#5B648C;margin-right:-10px}.seats .addb{display:flex;align-items:center;gap:7px;min-height:44px;padding:0 13px;border:2px dashed #8C9AC9;border-radius:9px;font-weight:700;font-size:16px}.seats .addb:hover{background:#FFF8E3;border-color:var(--ink)}.addb .ico{font-size:19px;color:var(--pink)}
+.botset{padding-bottom:12px;border-bottom:1px solid var(--rule)}.botset h3{margin:0 0 8px}.botset .note{margin-top:8px}.botset .st{color:#4A5378}
+@media (max-width:479px){.seats .isbot{gap:6px 10px;padding:6px 0 10px}.seats .isbot .seg{order:3;flex:1 0 100%;grid-auto-columns:1fr}.seats .isbot .seg button{min-height:40px}.wait:has(.isbot) .paper{gap:10px}}
+@media (max-width:359px){.bots li{flex-wrap:wrap;gap:4px 10px}.bots .seg{flex:1 0 100%;grid-auto-columns:1fr}}
+/* ห้องรอยาวขึ้นเมื่อมีบอท: ปุ่มเริ่มติดขอบล่างไว้เสมอบนมือถือ */
+@media (max-width:859px){.wait .startbar{position:sticky;bottom:0;z-index:3;background:var(--paper);display:grid;gap:8px;margin:0 -20px 0 -13px;padding:10px 20px calc(10px + var(--sab)) 13px;border-top:1px solid var(--rule)}}
+@media (min-width:860px){.startbar{display:grid;gap:12px}}
+@media (max-width:479px){.wait:has(.isbot) .bigcode{font-size:56px}.wait:has(.isbot){gap:16px}}
+/* จอเล็ก: จุดระดับบอกอยู่แล้วว่าเป็นบอท เอาที่ไปให้ชื่อเต็มๆ */
+.port .seat .bi,.land .seat .bi{display:none}.port .seat,.land .seat{column-gap:3px}.port .seat .sc,.land .seat .sc{gap:5px}.port .seat .pips,.land .seat .pips{gap:2px}.port .seat .pips i,.land .seat .pips i{width:6px;height:6px}
+@media (min-width:480px){.seats .isbot:has(.seg) .nm small{display:none}}
+@media (min-width:480px){.seats .isbot:has(.seg){gap:8px;flex-wrap:nowrap}.seats .isbot .seg button{padding-inline:9px}.seats .isbot .nm{white-space:nowrap}}

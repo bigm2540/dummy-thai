@@ -24,7 +24,7 @@ let offline = false; let entering = false; // เน็ตเราหลุด 
 let asked = new Set(); let goneTitle = ''; // เพื่อนหลุดเกินเวลาที่ขึ้นแผ่นไปแล้ว
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('dummy-prefs') || '{}')); } catch { /* เก็บค่าไม่ได้ก็ใช้ค่าเริ่มต้น */ }
 document.body.classList.toggle('four', prefs.four);
-let form = { tab: 'new', name: '', rate: 5, turn: 60, code: '' };
+let form = { tab: 'new', name: '', rate: 5, turn: 60, code: '', bots: ['easy', 'mid', 'hard'], botTurn: 0 };
 const TURNS = [[0, 'ไม่จับ'], [30, '30 วิ'], [45, '45 วิ'], [60, '60 วิ'], [90, '90 วิ']];
 const sfx = createSound(() => prefs.sound);
 
@@ -46,7 +46,16 @@ const nameOf = (id) => (id === view.you ? 'คุณ' : esc(P(id)?.name ?? 'ผ�
 // สีประจำที่นั่ง: เรา=0, คนถัดไปตามเลขที่นั่ง=1..3
 const tint = (id) => { const ids = view.players.map((p) => p.id); return `p${(ids.indexOf(id) - ids.indexOf(view.you) + 4) % 4}`; };
 const initial = (n) => (n.match(/[ก-ฮA-Za-z0-9]/)?.[0] ?? '?').toUpperCase();
-const ava = (id) => `<span class="ava ${tint(id)}">${initial(P(id)?.name ?? '?')}</span>`;
+const face = (p) => (p?.bot ? ico('bot') : initial(p?.name ?? '?'));
+const ava = (id) => `<span class="ava ${tint(id)}${P(id)?.bot ? ' bot' : ''}">${face(P(id))}</span>`;
+// ---------- บอท ----------
+const LV = { easy: ['มือใหม่', 1], mid: ['พอตัว', 2], hard: ['เซียน', 3] };
+const LV_NOTE = '<p class="note lvn"><b>มือใหม่</b> ลืมฝาก ทิ้งพลาดบ่อย <b>พอตัว</b> เล่นเป็น มีหลุดบ้าง <b>เซียน</b> นับไพ่ ระวังทุกใบที่ทิ้ง</p>';
+const pips = (lv) => `<span class="pips" role="img" aria-label="บอทระดับ${LV[lv][0]}">${[1, 2, 3].map((k) => `<i${k <= LV[lv][1] ? ' class="f"' : ''}></i>`).join('')}</span>`;
+// ปุ่มเลือกระดับของบอท 1 ตัว · who = id บอทในห้อง หรือลำดับในหน้าแรก
+const lvPick = (who, name, now, act = 'lvl') => `<span class="seg" role="group" aria-label="ระดับของ${esc(name)}">${Object.entries(LV).map(([k, [t]]) => `<button type="button" data-do="${act}" data-who="${who}" data-lv="${k}" data-k="lv${who}${k}" aria-pressed="${k === now}">${t}</button>`).join('')}</span>`;
+const money = () => !view.pointsOnly; // วงที่มีบอทนับแต้มอย่างเดียว
+const NO_MONEY = 'มีบอทในวง นับแต้มอย่างเดียว ไม่คิดเงิน';
 const liveTotal = (id) => {
   const base = P(id).totalScore; const r = view.round;
   return view.status === 'PLAYING' && r && !view.awaitingNextRound ? base + (r.scores[id] || 0) : base;
@@ -101,16 +110,22 @@ function lobby() {
   app.innerHTML = `<main class="lobby mat">${sndBtn()}<header class="hero"><h1>ดัมมี่ไทย</h1><p>เปิดวง 4 คน ส่งลิงก์ให้เพื่อน แล้วระบบจดแต้มให้เอง</p>
     <div class="fan" aria-hidden="true">${['SQ', 'HK', 'D7', 'SA', 'C2'].map(demoCard).join('')}</div></header>
   <form class="paper" id="lobby-form" novalidate>
-    <div class="tabs" role="tablist"><button type="button" role="tab" data-tab="new" aria-selected="${f.tab === 'new'}">เปิดห้องใหม่</button><button type="button" role="tab" data-tab="join" aria-selected="${f.tab === 'join'}">เข้าห้องเพื่อน</button></div>
-    <label class="fld"><span>ชื่อของคุณ</span><input id="name" maxlength="12" autocomplete="nickname" value="${esc(f.name)}" placeholder="เพื่อนจะเห็นชื่อนี้"></label>
-    ${f.tab === 'new' ? `<fieldset class="fld"><legend>เรทต่อ 1 คะแนน</legend><div class="rates">${[1, 5, 10, 20].map((n) => `<label><input type="radio" name="rate" value="${n}" ${f.rate === n ? 'checked' : ''}><span>${n}฿</span></label>`).join('')}<input class="own-r" id="own-rate" inputmode="numeric" maxlength="4" aria-label="เรทอื่น" placeholder="เรทอื่น" value="${[1, 5, 10, 20].includes(f.rate) ? '' : f.rate}"></div>
+    <div class="tabs" role="tablist"><button type="button" role="tab" data-tab="new" aria-selected="${f.tab === 'new'}">เปิดห้อง</button><button type="button" role="tab" data-tab="join" aria-selected="${f.tab === 'join'}">เข้าห้อง</button><button type="button" role="tab" data-tab="bot" aria-selected="${f.tab === 'bot'}">เล่นกับบอท</button></div>
+    <label class="fld"><span>ชื่อของคุณ</span><input id="name" maxlength="12" autocomplete="nickname" value="${esc(f.name)}" placeholder="${f.tab === 'bot' ? 'ชื่อที่ใช้ในวง' : 'เพื่อนจะเห็นชื่อนี้'}"></label>
+    ${f.tab === 'bot' ? botForm() : f.tab === 'new' ? `<fieldset class="fld"><legend>เรทต่อ 1 คะแนน</legend><div class="rates">${[1, 5, 10, 20].map((n) => `<label><input type="radio" name="rate" value="${n}" ${f.rate === n ? 'checked' : ''}><span>${n}฿</span></label>`).join('')}<input class="own-r" id="own-rate" inputmode="numeric" maxlength="4" aria-label="เรทอื่น" placeholder="เรทอื่น" value="${[1, 5, 10, 20].includes(f.rate) ? '' : f.rate}"></div>
       <p class="note" id="rate-note"></p></fieldset>
       <fieldset class="fld"><legend>เวลาต่อตา</legend><div class="rates turns">${TURNS.map(([n, t]) => `<label><input type="radio" name="turn" value="${n}" ${f.turn === n ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div>
-      <p class="note" id="turn-note"></p></fieldset><button class="btn go" type="submit">เปิดห้อง</button>`
+      <p class="note" id="turn-note"></p></fieldset><p class="note tipbot">${ico('bot')}<span>เพื่อนไม่ครบก็เติมบอทได้ในห้องรอ</span></p><button class="btn go" type="submit">เปิดห้อง</button>`
     : `<label class="fld"><span>รหัสห้อง 4 ตัว</span><input id="code" class="code-in" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(f.code)}" placeholder="K7QF"></label><button class="btn go" type="submit">เข้าห้อง</button>`}
     <button type="button" class="link" data-do="rules">อ่านกติกาก่อนเล่น</button>
   </form></main>`;
   rateNote(); turnNote();
+}
+const BOT_TRIO = ['ป้าแต๋ว', 'ลุงชัย', 'เจ๊เกียว'];
+function botForm() {
+  return `<fieldset class="fld bots"><legend>เพื่อนร่วมวง 3 ตัว เลือกระดับแยกกันได้</legend><ul>${BOT_TRIO.map((n, i) => `<li><span class="ava bot p${i + 1}">${ico('bot')}</span><span class="nm">${n}</span>${lvPick(i, n, form.bots[i], 'flvl')}</li>`).join('')}</ul>${LV_NOTE}</fieldset>
+    <fieldset class="fld"><legend>เวลาต่อตาของคุณ</legend><div class="rates turns">${TURNS.map(([n, t]) => `<label><input type="radio" name="turn" value="${n}" ${form.botTurn === n ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
+    <button class="btn go" type="submit">แจกไพ่เลย</button>`;
 }
 function turnNote() { const n = $('#turn-note'); if (n) n.textContent = form.turn ? 'หมดเวลาแล้วระบบจั่วและทิ้งให้ 1 ใบ เลือกใบที่ไม่เสียแต้มก่อน' : 'เล่นสบายๆ รอกันได้ไม่จำกัด'; }
 function rateNote() { const n = $('#rate-note'); if (n) n.innerHTML = `น็อคชนะได้ <b>+${6 * form.rate}฿</b> เสียมากสุดต่อน็อคปกติ <b>−${3 * form.rate}฿</b>`; }
@@ -118,28 +133,30 @@ app.addEventListener('input', (e) => {
   if (e.target.id === 'name') form.name = e.target.value;
   if (e.target.id === 'code') { form.code = e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); }
   if (e.target.name === 'rate') { form.rate = +e.target.value; $('#own-rate').value = ''; rateNote(); }
-  if (e.target.name === 'turn') { form.turn = +e.target.value; turnNote(); }
+  if (e.target.name === 'turn') { form[form.tab === 'bot' ? 'botTurn' : 'turn'] = +e.target.value; turnNote(); }
   if (e.target.id === 'own-rate') { e.target.value = e.target.value.replace(/\D/g, ''); form.rate = +e.target.value || 5; $$('[name=rate]').forEach((q) => { q.checked = +q.value === form.rate; }); rateNote(); }
 });
 app.addEventListener('submit', (e) => {
   e.preventDefault(); const name = form.name.trim();
-  if (!name) { toast('ใส่ชื่อก่อนนะ เพื่อนจะได้รู้ว่าใคร'); $('#name').focus(); return; }
+  if (!name) { toast(form.tab === 'bot' ? 'ใส่ชื่อก่อนนะ' : 'ใส่ชื่อก่อนนะ เพื่อนจะได้รู้ว่าใคร'); $('#name').focus(); return; }
   if (form.tab === 'join' && form.code.length !== 4) { toast('รหัสห้องต้องครบ 4 ตัว'); $('#code').focus(); return; }
-  reset(); form.tab === 'new' ? enter('room:create', { name, moneyRate: form.rate, turnSeconds: form.turn }) : enter('room:join', { name, code: form.code });
+  reset(); if (form.tab === 'bot') { enter('room:create', { name, turnSeconds: form.botTurn, bots: form.bots }); return; }
+  form.tab === 'new' ? enter('room:create', { name, moneyRate: form.rate, turnSeconds: form.turn }) : enter('room:join', { name, code: form.code });
 });
 
 // ---------- ห้องรอ ----------
 function waiting() {
   screen = 'waiting'; const n = view.players.length; const host = view.you === view.hostId;
   const seats = [0, 1, 2, 3].map((i) => { const p = view.players[i];
+    if (p?.bot) return `<li class="isbot">${ava(p.id)}<span class="nm">${esc(p.name)} <small>บอท</small></span>${host ? `${lvPick(p.id, p.name, p.bot)}<button type="button" class="ib del" data-do="delbot" data-who="${p.id}" aria-label="เอา${esc(p.name)}ออก">✕</button>` : `<span class="st">${LV[p.bot][0]} ${pips(p.bot)}</span>`}</li>`;
     return p ? `<li>${ava(p.id)}<span class="nm">${esc(p.name)}${p.id === view.you ? ' <small>คุณ</small>' : ''}</span><span class="st">${!p.connected ? 'หลุดอยู่' : p.id === view.hostId ? 'เจ้าของห้อง' : 'พร้อม'}</span></li>`
-      : '<li class="empty"><span class="ava"></span><span class="nm">ที่ว่าง</span><span class="st">รอเพื่อน</span></li>'; }).join('');
+      : '<li class="empty"><span class="ava"></span><span class="nm">ที่ว่าง</span>' + (host ? `<button type="button" class="addb" data-do="addbot" data-k="add${i}">${ico('bot')}เติมบอท</button></li>` : '<span class="st">รอเพื่อน</span></li>'); }).join('');
   const away = view.players.filter((p) => !p.connected).map((p) => esc(p.name)).join(', ');
   const wait = away ? `รอ ${away} กลับเข้าห้อง` : n < 4 ? `รออีก ${4 - n} คน` : '';
   app.innerHTML = `<main class="lobby wait mat">${sndBtn()}<section class="hero"><p class="lbl">รหัสห้อง</p><p class="bigcode" aria-label="รหัสห้อง ${view.code.split('').join(' ')}">${view.code}</p>
     <div class="row"><button class="btn go" data-do="share">ส่งลิงก์ให้เพื่อน</button><button class="btn" data-do="copy">คัดลอกลิงก์</button></div></section>
-  <section class="paper"><h2>ในวง ${n} จาก 4 คน</h2><ul class="seats">${seats}</ul><p class="note">เรท 1 คะแนน = <b>${view.moneyRate}฿</b><br>เวลาต่อตา <b>${view.settings.turnSeconds ? `${view.settings.turnSeconds} วินาที` : 'ไม่จับเวลา'}</b></p>
-    ${host ? `<button class="btn go" data-do="start" ${wait ? 'disabled' : ''}>${wait || 'เริ่มแจกไพ่'}</button>` : `<p class="waitline">${wait || 'ครบแล้ว รอเจ้าของห้องเริ่ม'}</p>`}
+  <section class="paper"><h2>ในวง ${n} จาก 4 ที่นั่ง</h2><ul class="seats">${seats}</ul><p class="note">${money() ? `เรท 1 คะแนน = <b>${view.moneyRate}฿</b>` : NO_MONEY}${host && !money() ? '<br>เพื่อนมาทีหลังก็ได้ บอทตัวท้ายจะลุกให้นั่ง' : ''}<br>เวลาต่อตา <b>${view.settings.turnSeconds ? `${view.settings.turnSeconds} วินาที` : 'ไม่จับเวลา'}</b></p>
+    ${host ? '<div class="startbar">' : ''}${host && n < 3 ? `<button class="btn" data-do="fillbots">เติมบอทให้ครบ ${4 - n} ที่</button>` : ''}${host ? `<button class="btn go" data-do="start" ${wait ? 'disabled' : ''}>${wait || 'เริ่มแจกไพ่'}</button></div>` : `<p class="waitline">${wait || 'ครบแล้ว รอเจ้าของห้องเริ่ม'}</p>`}
     <button class="link" data-do="leave">ออกจากห้อง</button></section></main>`;
 }
 
@@ -162,8 +179,8 @@ const dug = () => view.round.discard.filter((c) => sel.has(c.id)); // ใบใ�
 function seat(id) {
   const r = view.round; const p = P(id); const on = r.playerIds[r.currentSeat] === id && r.status === 'PLAYING';
   const n = id === view.you ? r.yourHand.length : r.handCounts[id];
-  return `<div class="seat ${tint(id)}${on ? ' on' : ''}${p.connected ? '' : ' off'}" data-pid="${id}"><span class="ava ${tint(id)}">${initial(p.name)}</span>
-    <span class="nm">${nameOf(id)}</span><span class="sc"><span class="pt">${p.connected ? sign(r.scores[id] || 0) : 'หลุดอยู่'}</span>${on && clock ? '<span class="tl"><b data-clk></b> วิ</span>' : ''}</span><span class="cnt" aria-label="เหลือ ${n} ใบ"><i class="back"></i>${n}</span>${on && clock ? '<i class="drain"></i>' : ''}</div>`;
+  return `<div class="seat ${tint(id)}${on ? ' on' : ''}${p.connected ? '' : ' off'}" data-pid="${id}">${ava(id)}
+    <span class="nm">${p.bot ? ico('bot', 'bi') : ''}${nameOf(id)}</span><span class="sc"><span class="pt">${p.connected ? sign(r.scores[id] || 0) : 'หลุดอยู่'}</span>${on && clock ? '<span class="tl"><b data-clk></b> วิ</span>' : ''}${p.bot ? pips(p.bot) : ''}</span><span class="cnt" aria-label="เหลือ ${n} ใบ"><i class="back"></i>${n}</span>${on && clock ? '<i class="drain"></i>' : ''}</div>`;
 }
 function meld(m, can) { // can = แตะเพื่อฝากได้ (เปิดตัวช่วย: เฉพาะชุดที่ฝากได้จริง, ปิด: ทุกชุด)
   const cards = isValidSet(meldCards(m)) ? m.cards : m.cards.slice().sort((a, b) => byRank(a.card, b.card));
@@ -246,7 +263,7 @@ function table() {
     <span class="dir">${ico('cw', r.direction === 1 ? 'flip' : '')}<span>${r.direction === 1 ? 'วนทวนเข็ม' : 'วนตามเข็ม'}</span></span>${r.lastTurn ? '<span class="last">ตาสุดท้าย</span>' : ''}
     <button type="button" class="asw" data-do="assist" data-k="assist" role="switch" aria-checked="${prefs.assist}">ตัวช่วย<i></i></button>
     ${sndBtn()}
-    <button class="score-b${baht(liveTotal(view.you) * view.moneyRate).length > 7 ? ' long' : ''}" data-do="score">แต้ม <b class="${tone(liveTotal(view.you))}">${sign(liveTotal(view.you))}</b><small>${baht(liveTotal(view.you) * view.moneyRate)}</small></button></header>`;
+    <button class="score-b${money() && baht(liveTotal(view.you) * view.moneyRate).length > 7 ? ' long' : ''}" data-do="score">แต้ม <b class="${tone(liveTotal(view.you))}">${sign(liveTotal(view.you))}</b>${money() ? `<small>${baht(liveTotal(view.you) * view.moneyRate)}</small>` : ''}</button></header>`;
   const pile = `<section class="pile" aria-label="กองไพ่"><button type="button" class="stock${mine && r.phase === 'DRAW' && !r.lastTurn ? ' can' : ''}${low ? ' low' : ''}" data-do="draw" data-k="stock" aria-label="กองจั่ว เหลือ ${r.stockCount} ใบ" ${mine && r.phase === 'DRAW' && !r.lastTurn ? '' : 'disabled'}><i class="back"></i><b>${r.stockCount}</b></button>
     <div class="disc" data-fit="disc">${r.discard.map((c, i) => card(c, { tag: 'button', cls: hot.has(i) ? 'hot' : sel.has(c.id) ? 'dug' : '', attr: `data-dig="${i}" data-k="d${c.id}" ${mine && r.phase === 'DRAW' ? '' : 'tabindex="-1"'}` })).join('')}</div></section>`;
   const auto = mine && level() ? autoCard() : null;
@@ -324,7 +341,7 @@ function nextFlash() {
 // ---------- กระดาษจดแต้ม ----------
 function scoreHtml() {
   const evs = (view.round?.events || []).slice().reverse();
-  return `<h2>กระดาษจดแต้ม</h2><table class="tally"><thead><tr><th>ในวง</th><th>แต้ม</th><th>เงิน</th></tr></thead><tbody>${view.players.map((p) => { const t = liveTotal(p.id); return `<tr><th>${ava(p.id)}${nameOf(p.id)}</th><td class="${tone(t)}">${sign(t)}</td><td class="${tone(t)}">${baht(t * view.moneyRate)}</td></tr>`; }).join('')}</tbody></table>
+  return `<h2>กระดาษจดแต้ม</h2><table class="tally"><thead><tr><th>ในวง</th><th>แต้ม</th>${money() ? '<th>เงิน</th>' : ''}</tr></thead><tbody>${view.players.map((p) => { const t = liveTotal(p.id); return `<tr><th>${ava(p.id)}${nameOf(p.id)}</th><td class="${tone(t)}">${sign(t)}</td>${money() ? `<td class="${tone(t)}">${baht(t * view.moneyRate)}</td>` : ''}</tr>`; }).join('')}</tbody></table>
     <h3>ที่มาในรอบนี้</h3>${evs.length ? `<ol class="evs">${evs.map((e) => `<li><span><b>${nameOf(e.by)}</b> ${esc(evName(e))}</span><span class="dl">${deltas(e).filter((d) => d.amount).map((d) => `<span class="${tone(d.amount)}">${nameOf(d.id)} ${lossOf(e, d.id)}${sign(d.amount)}</span>`).join('')}</span></li>`).join('')}</ol>` : '<p class="note">ยังไม่มีใครได้หรือเสียแต้ม</p>'}`;
 }
 
@@ -360,16 +377,16 @@ function summary() {
   const last = view.round.events.find((e) => /KNOCK|STOCK/.test(e.type)); const why = whyRank(s, last);
   app.innerHTML = `<main class="sum mat"><section class="paper">${sndBtn()}<h1>${nameOf(win.playerId)} ${last ? esc(evName(last)) : 'ชนะ'}</h1>${why ? `<p class="note">${why}</p>` : ''}
     <ol class="rows">${s.rows.slice().sort((a, b) => b.roundScore - a.roundScore).map((x) => `<li class="${x.playerId === s.winnerId ? 'win' : ''}">${ava(x.playerId)}<span class="nm">${nameOf(x.playerId)}${rankTag(x)}</span><b class="big ${tone(x.roundScore)}">${sign(x.roundScore)}</b>
-      <span class="why">${x.breakdown.map((q) => `<span>${evFor(q, x.playerId, q.amount)} <i class="${tone(q.amount)}">${sign(q.amount)}</i></span>`).join('') || '<span>ไม่ได้ไม่เสีย</span>'}</span><span class="tot">รวม ${sign(x.totalScore)} <i class="${tone(x.money)}">${baht(x.money)}</i></span>${calcHtml(x, s, last, open)}</li>`).join('')}</ol>
-    ${host ? '<div class="row foot"><button class="btn go" data-do="next">แจกรอบต่อไป</button><button class="btn" data-do="end">จบแมตช์ คิดเงิน</button></div>' : '<p class="waitline">รอเจ้าของห้องแจกรอบต่อไป</p>'}</section></main>`; scrollTo(0, at);
+      <span class="why">${x.breakdown.map((q) => `<span>${evFor(q, x.playerId, q.amount)} <i class="${tone(q.amount)}">${sign(q.amount)}</i></span>`).join('') || '<span>ไม่ได้ไม่เสีย</span>'}</span><span class="tot">รวม ${sign(x.totalScore)}${money() ? ` <i class="${tone(x.money)}">${baht(x.money)}</i>` : ''}</span>${calcHtml(x, s, last, open)}</li>`).join('')}</ol>
+    ${host ? `<div class="row foot"><button class="btn go" data-do="next">แจกรอบต่อไป</button><button class="btn" data-do="end">จบแมตช์${money() ? ' คิดเงิน' : ''}</button></div>` : '<p class="waitline">รอเจ้าของห้องแจกรอบต่อไป</p>'}</section></main>`; scrollTo(0, at);
 }
 function match() {
   screen = 'match'; const rows = view.finalSummary.slice().sort((a, b) => b.totalScore - a.totalScore); const pay = settle(rows); const host = view.you === view.hostId;
-  app.innerHTML = `<main class="sum fin mat"><section class="paper">${sndBtn()}<h1>คิดเงินจบแมตช์</h1><ol class="rows">${rows.map((x, i) => `<li class="${i === 0 ? 'win' : ''}">${ava(x.playerId)}<span class="nm">${nameOf(x.playerId)}${P(x.playerId)?.connected === false ? '<small class="off">หลุดอยู่</small>' : ''}</span><b class="big ${tone(x.money)}">${baht(x.money)}</b><span class="tot">${sign(x.totalScore)} คะแนน</span></li>`).join('')}</ol></section>
-    <section class="paper"><h2>ใครจ่ายใคร</h2>${pay.length ? `<ul class="pay">${pay.map((p) => `<li>${ava(p.from)}<span>${nameOf(p.from)} จ่าย ${nameOf(p.to)}</span><b>${p.amount}฿</b></li>`).join('')}</ul>` : '<p class="note">เสมอกันหมด ไม่ต้องจ่าย</p>'}
-    <p class="note">แอปแค่จดยอดให้ ไม่มีการโอนเงินในนี้</p><button class="btn go" data-do="copysum">คัดลอกสรุปไปส่งในแชท</button><div class="row">${host ? '<button class="btn" data-do="again">เล่นแมตช์ใหม่</button>' : ''}<button class="btn" data-do="leave">ออกจากห้อง</button></div></section></main>`;
+  app.innerHTML = `<main class="sum fin mat"><section class="paper">${sndBtn()}<h1>${money() ? 'คิดเงินจบแมตช์' : 'สรุปแต้มจบแมตช์'}</h1><ol class="rows">${rows.map((x, i) => `<li class="${i === 0 ? 'win' : ''}">${ava(x.playerId)}<span class="nm">${nameOf(x.playerId)}${P(x.playerId)?.connected === false ? '<small class="off">หลุดอยู่</small>' : ''}</span><b class="big ${tone(x.totalScore)}">${money() ? baht(x.money) : sign(x.totalScore)}</b>${money() ? `<span class="tot">${sign(x.totalScore)} คะแนน</span>` : ''}</li>`).join('')}</ol></section>
+    <section class="paper">${!money() ? `<h2>เล่นต่อไหม</h2><p class="note">${NO_MONEY}</p>` : `<h2>ใครจ่ายใคร</h2>${pay.length ? `<ul class="pay">${pay.map((p) => `<li>${ava(p.from)}<span>${nameOf(p.from)} จ่าย ${nameOf(p.to)}</span><b>${p.amount}฿</b></li>`).join('')}</ul>` : '<p class="note">เสมอกันหมด ไม่ต้องจ่าย</p>'}
+    <p class="note">แอปแค่จดยอดให้ ไม่มีการโอนเงินในนี้</p>`}${!money() && host ? '<button class="btn go" data-do="again">เล่นใหม่ หรือปรับบอท</button>' : ''}<button class="btn${money() ? ' go' : ''}" data-do="copysum">คัดลอกสรุปไปส่งในแชท</button><div class="row">${money() && host ? '<button class="btn" data-do="again">เล่นแมตช์ใหม่</button>' : ''}<button class="btn" data-do="leave">ออกจากห้อง</button></div></section></main>`;
 }
-const sumText = () => { const raw = (id) => P(id)?.name ?? 'ผู้เล่น'; const rows = view.finalSummary.slice().sort((a, b) => b.money - a.money); return `สรุปดัมมี่ ห้อง ${view.code}\n${rows.map((x) => `${x.name} ${baht(x.money)}`).join('\n')}\n\n${settle(rows).map((p) => `${raw(p.from)} จ่าย ${raw(p.to)} ${p.amount}฿`).join('\n')}`; };
+const sumText = () => { const raw = (id) => P(id)?.name ?? 'ผู้เล่น'; const rows = view.finalSummary.slice().sort((a, b) => b.money - a.money); if (!money()) return `สรุปดัมมี่ ห้อง ${view.code}\n${rows.map((x) => `${x.name}${P(x.playerId)?.bot ? ` (บอท${LV[P(x.playerId).bot][0]})` : ''} ${sign(x.totalScore)} แต้ม`).join('\n')}`; return `สรุปดัมมี่ ห้อง ${view.code}\n${rows.map((x) => `${x.name} ${baht(x.money)}`).join('\n')}\n\n${settle(rows).map((p) => `${raw(p.from)} จ่าย ${raw(p.to)} ${p.amount}฿`).join('\n')}`; };
 
 // ---------- แผ่นเลื่อน ----------
 function openSheet(title, html, cls = '') { sheet.className = cls; sheet.innerHTML = `<div class="sh"><header><h2>${title}</h2>${clock && isTurn(view) ? RING : ''}<button class="ib" data-do="close" aria-label="ปิด">✕</button></header><div class="body">${html}</div></div>`; if (!sheet.open) sheet.showModal(); }
@@ -388,8 +405,9 @@ const RULES = [['เป้าหมาย', 'ลงไพ่ให้หมด�
 const rulesSheet = () => openSheet('กติกาย่อ', `<dl class="rules">${RULES.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`);
 const sw = (k, t, d) => `<label class="sw"><span><b>${t}</b><small>${d}</small></span><input type="checkbox" role="switch" data-pref="${k}" ${prefs[k] ? 'checked' : ''}></label>`;
 function menuSheet() {
-  const host = view.you === view.hostId;
-  openSheet(`ห้อง ${view.code}`, `${sw('assist', 'ตัวช่วยเล่น', 'บอกใบที่เกิดได้ ชุดในมือ และเตือนก่อนทิ้งดัมมี่')}${sw('sound', 'เสียงประกอบ', 'เสียงไพ่ เสียงเตือนตาคุณ และนับถอยหลัง')}${sw('four', 'ไพ่ 4 สี', 'แยกสีทุกดอก มองง่ายขึ้นบนจอเล็ก')}<div class="stack"><button class="btn" data-do="rules">กติกาย่อ</button>${host ? '<button class="btn risk" data-do="askend">จบแมตช์ คิดเงินเลย</button>' : ''}</div>`);
+  const host = view.you === view.hostId; const bots = view.players.filter((p) => p.bot);
+  const lvs = bots.length ? `<section class="botset"><h3>ระดับบอท</h3><ul>${bots.map((p) => `<li>${ava(p.id)}<span class="nm">${esc(p.name)}</span>${host ? lvPick(p.id, p.name, p.bot) : `<span class="st">${LV[p.bot][0]} ${pips(p.bot)}</span>`}</li>`).join('')}</ul><p class="note">${host ? 'เปลี่ยนกลางเกมได้ มีผลตั้งแต่ตาถัดไปของบอท' : 'เจ้าของห้องเป็นคนปรับระดับ'}</p></section>` : '';
+  openSheet(`ห้อง ${view.code}`, `${lvs}${sw('assist', 'ตัวช่วยเล่น', 'บอกใบที่เกิดได้ ชุดในมือ และเตือนก่อนทิ้งดัมมี่')}${sw('sound', 'เสียงประกอบ', 'เสียงไพ่ เสียงเตือนตาคุณ และนับถอยหลัง')}${sw('four', 'ไพ่ 4 สี', 'แยกสีทุกดอก มองง่ายขึ้นบนจอเล็ก')}<div class="stack"><button class="btn" data-do="rules">กติกาย่อ</button>${host ? `<button class="btn risk" data-do="askend">จบแมตช์${money() ? ' คิดเงินเลย' : ''}</button>` : ''}</div>`);
 }
 sheet.addEventListener('change', (e) => { const k = e.target.dataset.pref; if (!k) return; setPref(k, e.target.checked); });
 function setPref(k, on) {
@@ -414,8 +432,12 @@ const DO = {
   sort: () => { sort = { set: 'suit', suit: 'rank', rank: prefs.assist ? 'set' : 'suit', own: prefs.assist ? 'set' : 'suit' }[sortNow()]; draw(); },
   menu: menuSheet, rules: rulesSheet, close: closeSheet, score: () => openSheet('แต้มในวง', scoreHtml(), 'tallys'),
   start: () => send('room:start'), next: () => { reset(); send('round:next'); }, end: () => send('room:close'), again: () => { reset(); send('room:newMatch'); },
-  askend: () => openSheet('จบแมตช์ตอนนี้?', '<p>แต้มของรอบที่กำลังเล่นอยู่จะไม่ถูกนับ คิดเงินจากรอบที่จบแล้วเท่านั้น</p><div class="stack"><button class="btn risk" data-do="endnow">จบแมตช์</button><button class="btn" data-do="close">เล่นต่อ</button></div>'),
+  askend: () => openSheet('จบแมตช์ตอนนี้?', `<p>แต้มของรอบที่กำลังเล่นอยู่จะไม่ถูกนับ ${money() ? 'คิดเงิน' : 'สรุปแต้ม'}จากรอบที่จบแล้วเท่านั้น</p><div class="stack"><button class="btn risk" data-do="endnow">จบแมตช์</button><button class="btn" data-do="close">เล่นต่อ</button></div>`),
   endnow: () => { closeSheet(); send('room:close'); },
+  addbot: () => send('bot:add', { level: 'mid' }), delbot: (t) => send('bot:remove', { id: t.dataset.who }),
+  fillbots: async () => { for (let k = 4 - view.players.length; k > 0; k--) if (!await send('bot:add', { level: 'mid' })) return; },
+  lvl: async (t) => { const { who, lv } = t.dataset; if (!await send('bot:level', { id: who, level: lv })) return; $$(`#sheet [data-do=lvl][data-who="${who}"]`).forEach((b) => b.setAttribute('aria-pressed', b.dataset.lv === lv)); sfx('tap'); },
+  flvl: (t) => { form.bots[+t.dataset.who] = t.dataset.lv; $$(`[data-do=flvl][data-who="${t.dataset.who}"]`).forEach((b) => b.setAttribute('aria-pressed', b === t)); sfx('tap'); },
   leave: async () => { if (await send('room:leave')) toLobby(); },
   gonewait: () => { closeSheet(); send('peer:resolve', { decision: 'wait' }); },
   goneend: () => { closeSheet(); send('peer:resolve', { decision: 'end' }); },
@@ -424,7 +446,7 @@ const DO = {
 };
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-do],[data-tab],[data-hand],[data-dig],button[data-mid],[data-grp],[data-opt],[data-lay]'); if (!t || t.disabled) return; const d = t.dataset;
-  if (d.do) DO[d.do](); else if (d.tab) { form.tab = d.tab; lobby(); $(`[data-tab="${d.tab}"]`).focus(); }
+  if (d.do) DO[d.do](t); else if (d.tab) { form.tab = d.tab; lobby(); $(`[data-tab="${d.tab}"]`).focus(); }
   else if (d.hand) { if (drag.just) return; sel.has(d.hand) ? sel.delete(d.hand) : sel.add(d.hand); sfx('tap'); draw(); }
   else if (d.dig) { const r = view.round; if (r.playerIds[r.currentSeat] !== view.you) toast('รอถึงตาคุณก่อน'); else if (r.phase !== 'DRAW') toast('เกิดจากกองได้ก่อนจั่วเท่านั้น'); else if (prefs.assist) pickSheet(+d.dig); else { const { id } = r.discard[+d.dig]; sel.has(id) ? sel.delete(id) : sel.add(id); draw(); } }
   else if (d.opt) { const o = pickOptions(view.round)[+d.opt]; act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); }
@@ -528,7 +550,7 @@ function autoNews(prev, v) { // บอกทั้งวงว่าใครห
   if (me) { sfx('timeout'); sel = new Set(); }
 }
 // ---------- เน็ตเราหลุด ----------
-const NEEDS_NET = ['draw', 'pass', 'pick', 'meld', 'layoff', 'discard', 'knock', 'speto', 'start', 'next', 'end', 'again', 'leave', 'endnow', 'gonewait', 'goneend'];
+const NEEDS_NET = ['draw', 'pass', 'pick', 'meld', 'layoff', 'discard', 'knock', 'speto', 'start', 'next', 'end', 'again', 'leave', 'endnow', 'gonewait', 'goneend', 'addbot', 'delbot', 'fillbots', 'lvl'];
 function lockNet() {
   $('#net').hidden = !offline || screen === 'table'; // บนโต๊ะใช้แถบใต้แถบบนแทน
   if (offline) $$(NEEDS_NET.map((d) => `[data-do="${d}"]`).join()).forEach((b) => { b.disabled = true; });
@@ -561,7 +583,7 @@ function syncGone() {
   const title = `${names.map(esc).join(', ')} หลุดไปแล้ว`;
   if (!fresh && !(open && title !== goneTitle)) return;
   goneTitle = title;
-  openSheet(title, '<p>รอให้เพื่อนกลับมา หรือจบแมตช์แล้วคิดเงินจากรอบที่จบแล้ว</p><div class="stack"><button class="btn go" data-do="gonewait">รอต่อ</button><button class="btn risk" data-do="goneend">จบแมตช์</button></div>', 'peergone');
+  openSheet(title, '<p>รอให้เพื่อนกลับมา หรือจบแมตช์แล้วสรุปยอดจากรอบที่จบแล้ว</p><div class="stack"><button class="btn go" data-do="gonewait">รอต่อ</button><button class="btn risk" data-do="goneend">จบแมตช์</button></div>', 'peergone');
   lockNet();
 }
 let hostMark = ''; try { hostMark = sessionStorage.getItem('dummy-host') || ''; } catch { /* ใช้ค่าในหน่วยความจำ */ }
@@ -582,6 +604,8 @@ Net.on('room:update', (v) => {
   if (myTurn && !was && wasTable && !v.awaitingNextRound) navigator.vibrate?.(30);
   setClock(v); cues(prev, v).forEach(([n, d]) => { if (!document.hidden || n === 'turn') sfx(n, d); });
   refresh(); if (sheet.open && sheet.classList.contains('tallys')) $('.body', sheet).innerHTML = scoreHtml();
+  const up = v.status === 'WAITING' && prev?.players.find((p) => p.bot && !v.players.some((q) => q.id === p.id)); const came = up && v.players.find((p) => !p.bot && !prev.players.some((q) => q.id === p.id));
+  if (came) toast(`${came.name} มาแล้ว ${up.name}ลุกให้นั่ง`);
   syncGone(); hostNews(v); autoNews(prev, v); // ข้อความต้องมาหลังแผ่น จะได้อยู่เหนือแผ่น
 });
 let rz; let size = ''; new ResizeObserver(() => { const now = `${app.clientWidth}x${innerHeight}`; if (now === size) return; size = now; cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { if (screen === 'table') draw(); }); }).observe(document.documentElement);

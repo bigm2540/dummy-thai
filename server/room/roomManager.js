@@ -11,6 +11,7 @@ import {
 import { DEFAULT_CONFIG, toMoney, deadwoodPoints, meldedPoints } from '../game/scoring.js';
 import { getPlayerView } from '../game/playerView.js';
 import { timeoutMove } from '../game/timeout.js';
+import { BOT_LEVELS, botMove } from '../game/bot.js';
 
 export const MAX_PLAYERS = 4;
 export const MAX_NAME_LENGTH = 12; // ตรงกับ maxlength ของช่องกรอกชื่อ
@@ -119,8 +120,14 @@ export function createRoom({
 // เข้าห้อง (เฉพาะตอน WAITING, ไม่เกิน 4 คน) → คืน player (มี token)
 export function joinRoom(room, { name } = {}) {
   if (room.status !== 'WAITING') throw new Error('เกมเริ่มแล้ว เข้าห้องไม่ได้');
-  if (room.players.length >= MAX_PLAYERS) throw new Error('ห้องเต็มแล้ว (4 คน)');
-  const seat = room.players.length;
+  // เต็มเพราะมีบอท → บอทตัวล่าสุดลุกให้เพื่อนนั่งแทน
+  const bot = room.players.length >= MAX_PLAYERS ? room.players.findLast((p) => p.bot) : null;
+  if (bot) return sit(room, bot.seat, name);
+  return sit(room, room.players.length, name);
+}
+
+function sit(room, seat, name, bot = null) {
+  if (seat >= MAX_PLAYERS) throw new Error('ห้องเต็มแล้ว (4 คน)');
   room.seq += 1;
   const player = {
     id: `p${room.seq}`,   // id เสถียร (ไม่เปลี่ยนแม้มีคนออก) → seat ใช้จัดลำดับแสดงผลแทน
@@ -130,9 +137,54 @@ export function joinRoom(room, { name } = {}) {
     connected: true,
     disconnectedAt: null,
     totalScore: 0,        // คะแนนสะสมข้ามรอบ
+    bot,                  // null = คน · 'easy' / 'mid' / 'hard' = ระดับบอท
   };
-  room.players.push(player);
+  room.players[seat] = player;
   return player;
+}
+
+// ---------- บอท ----------
+export const BOT_NAMES = Object.freeze(['ป้าแต๋ว', 'ลุงชัย', 'เจ๊เกียว', 'น้าเปี๊ยก', 'ตาชื่น', 'ยายมะลิ', 'พี่หนุ่ย']);
+const needLevel = (level) => { if (!BOT_LEVELS.includes(level)) throw new Error('ไม่มีระดับบอทนี้'); };
+const needBot = (room, id) => { const p = playerById(room, id); if (!p?.bot) throw new Error('ไม่พบบอทตัวนี้'); return p; };
+
+export function addBot(room, level = 'mid') {
+  if (room.status !== 'WAITING') throw new Error('เติมบอทได้เฉพาะตอนรอเริ่ม');
+  needLevel(level);
+  const name = BOT_NAMES.find((n) => !room.players.some((p) => p.name === n)); // มี 7 ชื่อ ที่นั่ง 4 จึงเหลือเสมอ
+  return sit(room, room.players.length, name, level);
+}
+export function removeBot(room, botId) {
+  if (room.status !== 'WAITING') throw new Error('เอาบอทออกได้เฉพาะตอนรอเริ่ม');
+  needBot(room, botId);
+  return leaveRoom(room, botId);
+}
+// เปลี่ยนได้ทุกเมื่อ รวมถึงกลางเกม มีผลตั้งแต่ก้าวถัดไปของบอท
+export function setBotLevel(room, botId, level) {
+  needLevel(level);
+  const p = needBot(room, botId);
+  p.bot = level;
+  return p;
+}
+// วงที่มีบอท นับแต้มอย่างเดียว ไม่คิดเงิน
+export const isPointsOnly = (room) => room.players.some((p) => p.bot);
+
+// ตานี้เป็นของบอทตัวไหน (null = ไม่ใช่ตาบอท)
+export function botToPlay(room) {
+  if (room.status !== 'PLAYING' || room.awaitingNextRound || room.round?.status !== 'PLAYING') return null;
+  const p = playerById(room, room.round.playerIds[room.round.currentSeat]);
+  return p?.bot ? p : null;
+}
+// บอทเดิน 1 ก้าว (จั่ว/เกิด/ลง/ฝาก/ทิ้ง) โดยเห็นเท่าที่คนนั่งที่นั้นเห็น · คิดพลาดเมื่อไร ใช้ตัวเล่นแทนตอนหมดเวลา
+export function playBot(room, rng = Math.random) {
+  const p = botToPlay(room);
+  if (!p) return null;
+  const seen = () => getPlayerView(room.round, p.id);
+  try { applyAction(room, p.id, ...botMove(seen(), p.bot, rng)); } catch (e) {
+    console.error(`บอทเดินไม่ได้ (ห้อง ${room.code}):`, e.message);
+    applyAction(room, p.id, ...timeoutMove(seen()));
+  }
+  return p;
 }
 
 // ออกจากห้อง (เฉพาะ WAITING/FINISHED — กลางเกมห้าม) → ลบ + เรียง seat ใหม่ (id คงเดิม) · host ออก → ย้าย host
@@ -142,11 +194,12 @@ export function leaveRoom(room, playerId) {
   if (idx < 0) throw new Error('ไม่พบผู้เล่นในห้อง');
   room.players.splice(idx, 1);
   room.players.forEach((p, i) => { p.seat = i; }); // เรียง seat ใหม่ (id เสถียร ไม่แตะ)
+  if (!room.players.some((p) => !p.bot)) room.players = []; // เหลือแต่บอท = ไม่มีใครเล่นแล้ว
   if (room.players.length === 0) { room.status = 'FINISHED'; return room; }
   if (!room.players.some((p) => p.id === room.hostId)) {
     // หน้าคิดเงินไม่มีใครถูกเอาออก → ต้องให้คนที่ออนไลน์ ไม่งั้นเริ่มแมตช์ใหม่ไม่ได้
-    const online = room.status === 'FINISHED' ? room.players.find((p) => p.connected) : null;
-    room.hostId = (online ?? room.players[0]).id;
+    const online = room.status === 'FINISHED' ? room.players.find((p) => p.connected && !p.bot) : null;
+    room.hostId = (online ?? room.players.find((p) => !p.bot)).id;
     room.hostVacant = room.status === 'FINISHED' && !online;
   }
   return room;
@@ -164,7 +217,7 @@ export function markDisconnected(room, playerId, now = Date.now()) {
 
 // กลับเข้าเกมด้วย token → ผูกที่นั่งเดิม (id เดิม)
 export function rejoinByToken(room, token) {
-  const p = room.players.find((x) => x.token === token);
+  const p = room.players.find((x) => !x.bot && x.token === token);
   if (!p) throw new Error('โทเคนไม่ถูกต้อง — กลับเข้าห้องไม่ได้');
   p.connected = true;
   p.disconnectedAt = null;
@@ -192,7 +245,7 @@ export function transferHost(room, fromId) {
   const count = room.players.length; // players เรียงตาม seat อยู่แล้ว
   for (let step = 1; step < count; step++) {
     const next = room.players[(host.seat + step) % count];
-    if (next.connected) { room.hostId = next.id; return next; }
+    if (next.connected && !next.bot) { room.hostId = next.id; return next; }
   }
   room.hostVacant = true;
   return null;
@@ -378,9 +431,11 @@ export function getRoomView(room, playerId, now = Date.now()) {
       id: p.id, name: p.name, seat: p.seat,
       connected: p.connected, totalScore: p.totalScore,
       overdue: !p.connected && !!p.overdue,
+      bot: p.bot,
     })),
     settings: room.settings,
     moneyRate: room.config.moneyRate,
+    pointsOnly: isPointsOnly(room),
     awaitingNextRound: room.awaitingNextRound,
     lastSummary: room.lastSummary,
     lastAuto: room.lastAuto ?? null,
