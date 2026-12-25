@@ -375,16 +375,37 @@ test('เก็บกอง: เกิดจนมือเหลือ 0 → �
   assert.throws(() => pickDiscard(s, 'A', 0, { meldCardIds: ['H9', 'D9'] }), /ใบปิด/);
 });
 
-test('เก็บกอง (ฝาก): ต้องเกิดก่อน + ฝาก target เข้าชุดได้', () => {
+// ตัวอย่างจากผู้ใช้: กอง 4♥ 5♥ A♥ J♥ 9♥ · A เกิด 6-7-8♥ · B ถือ A♦ A♠ 2♥
+function userExample({ melded }) {
   const s = startRound({ playerIds: P });
-  s.phase = 'DRAW'; s.currentSeat = 0; s.headId = 'X0';
-  s.discard = cs('C7');                       // ใบบนสุด = C7
-  s.melds = [{ id: 'm1', type: 'SET', ownerId: 'A', cards: cs('S7', 'H7', 'D7').map((x) => ({ card: x, placedBy: 'A' })) }];
-  s.playerStates.A = { hasMelded: true, firstMeldTurn: 1 };
-  s.hands.A = cs('SK', 'SQ');
-  pickDiscard(s, 'A', 0, { layoffMeldId: 'm1' }); // ฝาก C7 เข้าตอง 7
-  assert.equal(s.melds[0].cards.length, 4);
-  assert.equal(s.phase, 'ACTION');
+  s.phase = 'DRAW'; s.currentSeat = 1; s.turnNo = 6; s.headId = 'X0';
+  s.discard = cs('H4', 'H5', 'HA', 'HJ', 'H9');
+  s.melds = [{ id: 'm1', type: 'RUN', ownerId: 'A', cards: cs('H6', 'H7', 'H8').map((x) => ({ card: x, placedBy: 'A' })) }];
+  s.playerStates.B = { ...s.playerStates.B, hasMelded: melded, firstMeldTurn: melded ? 2 : null };
+  s.hands.B = cs('DA', 'SA', 'H2', 'SK');
+  return s;
+}
+
+test('เก็บกองมาฝากตรงๆ ไม่ได้ แม้เกิดแล้ว → ปฏิเสธ และ state ไม่เปลี่ยน', () => {
+  for (const melded of [true, false]) {
+    for (const targetIndex of [0, 1, 4]) { // 4♥ 5♥ 9♥ ต่อเรียง 6-7-8♥ ได้ แต่เอาจากกองมาฝากเลยไม่ได้
+      const s = userExample({ melded });
+      const before = structuredClone(s);
+      assert.throws(() => pickDiscard(s, 'B', targetIndex, { layoffMeldId: 'm1' }), /เกิด/);
+      assert.deepEqual(s, before);
+    }
+  }
+});
+
+test('เก็บ A มาเกิดตองก่อน แล้ว 9♥ ที่ติดมาฝากได้ ส่วน 4♥ 5♥ ยังอยู่ในกอง', () => {
+  for (const melded of [true, false]) {
+    const s = userExample({ melded });
+    pickDiscard(s, 'B', 2, { meldCardIds: ['DA', 'SA'] });
+    assert.deepEqual(s.discard.map((x) => x.id), ['H4', 'H5']);
+    assert.deepEqual(s.hands.B.map((x) => x.id), ['H2', 'SK', 'HJ', 'H9']);
+    layoff(s, 'B', 'H9', 'm1');
+    assert.deepEqual(s.melds[0].cards.map((mc) => mc.card.id), ['H6', 'H7', 'H8', 'H9']);
+  }
 });
 
 test('ต้องเหลือใบปิด ≥1: เกิด/ฝาก จนมือเหลือ 0 → ปฏิเสธ', () => {
@@ -488,20 +509,14 @@ test('ปี้หมดอายุ: วนครบรอบแล้วไม
   assert.deepEqual(peeAfter(4), []); // เลยไปถึง B รอบใหม่
 });
 // ขุดใบลึกกว่าไปเกิด แล้วใบที่ติดมือลงต่อในตาเดียวกัน
-function peeLater({ layoffDig = false, nextTurn = false, twoFromHand = false } = {}) {
+function peeLater({ nextTurn = false, twoFromHand = false } = {}) {
   const s = startRound({ playerIds: P });
   s.headId = 'X0'; s.discard = cs('S9', 'C2'); s.events = [];
   s.phase = 'ACTION'; s.currentSeat = 1; s.turnNo = 1;
   s.hands.B = cs('H2', 'S5');
   discard(s, 'B', 'H2');
   s.hands.C = cs('S10', 'SJ', 'D2', 'H5', 'D7', 'S2');
-  if (layoffDig) {
-    s.melds = [{ id: 'm1', type: 'RUN', ownerId: 'C', cards: cs('S6', 'S7', 'S8').map((x) => ({ card: x, placedBy: 'C' })) }];
-    s.playerStates.C = { hasMelded: true, firstMeldTurn: 1 };
-    pickDiscard(s, 'C', 0, { layoffMeldId: 'm1' });
-  } else {
-    pickDiscard(s, 'C', 0, { meldCardIds: ['S10', 'SJ'] });
-  }
+  pickDiscard(s, 'C', 0, { meldCardIds: ['S10', 'SJ'] });
   if (nextTurn) { s.turnNo += 4; }
   meld(s, 'C', twoFromHand ? ['C2', 'D2', 'S2'] : ['C2', 'H2', 'D2']);
   assert.ok(isZeroSum(totals(s)));
@@ -509,7 +524,6 @@ function peeLater({ layoffDig = false, nextTurn = false, twoFromHand = false } =
 }
 test('ปี้: ใบที่ขุดติดมือแล้วลงต่อในตาเดียวกัน (มือเดิมใบเดียว) → โดน', () => {
   assert.deepEqual(peeLater(), [['B', 'ปี้ สเปโต (H2)']]);
-  assert.deepEqual(peeLater({ layoffDig: true }), [['B', 'ปี้ สเปโต (H2)']]);
 });
 test('ไม่ปี้: ใบที่ติดมือเก็บไว้ลงตาหลัง นับเป็นไพ่ในมือแล้ว', () => {
   assert.deepEqual(peeLater({ nextTurn: true }), []);

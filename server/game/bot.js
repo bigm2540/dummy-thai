@@ -62,11 +62,10 @@ function handValue(hand, table, opened) {
     - W.point * left.reduce((s, c) => s + faceValue(c.rank), 0) + (opened ? W.open : 0);
 }
 function afterPick(o, r) {
-  const used = new Set((o.cards ?? [o.target]).map((c) => c.id));
+  const used = new Set(o.cards.map((c) => c.id));
   const hand = [...r.yourHand.filter((c) => !used.has(c.id)), ...o.gain];
-  const table = r.melds.map((m) => (m === o.meld ? [...meldCards(m), o.target] : meldCards(m)));
-  if (o.cards) table.push(o.cards);
-  const laid = (o.cards ?? [o.target]).reduce((s, c) => s + faceValue(c.rank), 0);
+  const table = [...r.melds.map(meldCards), o.cards];
+  const laid = o.cards.reduce((s, c) => s + faceValue(c.rank), 0);
   if (hand.length <= BIG && finishStep(hand, table, true)) return W.finish * (r.youMelded ? 1 : 2) + o.bonus;
   return handValue(hand, table, true) + o.bonus + W.point * laid;
 }

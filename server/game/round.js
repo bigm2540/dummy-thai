@@ -113,51 +113,39 @@ export function passTurn(s, pid, rng = Math.random) {
   return s;
 }
 
-// เก็บกอง: ขุดกองทิ้งจาก targetIndex — ใบเป้าหมายต้องเอาไปเกิด/ฝากทันที, ที่เหลือเข้ามือ
-// plan: { meldCardIds: [...] } เกิด target+ไพ่ในมือ  หรือ  { layoffMeldId } ฝาก target เข้าชุด
+// เก็บกอง: ขุดกองทิ้งจาก targetIndex — ใบเป้าหมายต้องเอาไปเกิดเป็นชุดของตัวเองทันที, ที่เหลือเข้ามือ
+// ฝากจากกองตรงๆ ไม่ได้ (แม้เกิดแล้ว) — ใบที่ติดมือค่อยฝากทีหลังด้วย layoff()
+// plan: { meldCardIds: [...] } ไพ่ที่เอามาเกิดร่วมกับ target
 export function pickDiscard(s, pid, targetIndex, plan = {}) {
   requireTurn(s, pid);
   requirePhase(s, 'DRAW');
+  if (!plan.meldCardIds) throw new Error('เก็บจากกองต้องเอาใบนั้นมาเกิดก่อน แล้วค่อยฝากใบที่ติดมา');
   s.playerStates[pid].hasPlayed = true; // เริ่มเล่นตาตัวเอง → หมดสิทธิ์โชว์สเปโต
   const topId = s.discard[s.discard.length - 1]?.id; // ใบบนสุด (ทิ้งสดตาที่แล้ว) — ใช้ตัดสินโง่
   const { target, picked, remaining } = digDiscard(s.discard, targetIndex);
 
-  if (plan.meldCardIds) {
-    // ไพ่ที่จะเอามาเข้าชุดกับ target ได้ทั้งจาก "มือ" และ "ใบที่ขุดติดมา" (picked)
-    const fromHand = [];
-    const meldExtra = plan.meldCardIds.map((id) => {
-      const inPicked = picked.find((c) => c.id === id);
-      if (inPicked) return inPicked;
-      const inHand = s.hands[pid].find((c) => c.id === id);
-      if (inHand) { fromHand.push(id); return inHand; }
-      throw new Error(`ไม่มีไพ่ ${id} ในมือหรือในกองที่ขุด`);
-    });
-    const cards = [target, ...meldExtra];
-    if (!isValidMeld(cards)) throw new Error('ไพ่ที่ขุดประกอบเป็นชุดไม่ได้');
-    const pickedUnused = picked.filter((c) => !plan.meldCardIds.includes(c.id));
-    if (s.hands[pid].length - fromHand.length + pickedUnused.length < 1) {
-      throw new Error('ต้องเหลือใบปิดอย่างน้อย 1 ใบ — ถ้าจะลงหมดให้น็อค');
-    }
-    s.discard = remaining;
-    takeFromHand(s, pid, fromHand);
-    s.hands[pid].push(...pickedUnused);
-    noteDug(s, pickedUnused);
-    placeMeld(s, pid, cards);
-    applyMeldBonuses(s, pid, cards);
-    applyPee(s, pid, cards, fromHand);
-  } else if (plan.layoffMeldId) {
-    if (!s.playerStates[pid].hasMelded) throw new Error('ต้องเกิดของตัวเองก่อนถึงจะฝากได้');
-    const m = s.melds.find((x) => x.id === plan.layoffMeldId);
-    if (!m) throw new Error('ไม่พบชุดที่จะฝาก');
-    if (!canLayOff(target, m.cards.map((mc) => mc.card))) throw new Error('ไพ่ที่ขุดฝากเข้าชุดนี้ไม่ได้');
-    s.discard = remaining;
-    s.hands[pid].push(...picked);
-    noteDug(s, picked);
-    m.cards.push({ card: target, placedBy: pid });
-    applyLayoffBonuses(s, pid, m, target); // เกิดหัว(ฝาก)/ฝากสเปโต — ไม่ใช่เกิดสเปโต
-  } else {
-    throw new Error('ต้องระบุว่าจะเอาใบจากกองไปเกิดหรือฝาก');
+  // ไพ่ที่จะเอามาเข้าชุดกับ target ได้ทั้งจาก "มือ" และ "ใบที่ขุดติดมา" (picked)
+  const fromHand = [];
+  const meldExtra = plan.meldCardIds.map((id) => {
+    const inPicked = picked.find((c) => c.id === id);
+    if (inPicked) return inPicked;
+    const inHand = s.hands[pid].find((c) => c.id === id);
+    if (inHand) { fromHand.push(id); return inHand; }
+    throw new Error(`ไม่มีไพ่ ${id} ในมือหรือในกองที่ขุด`);
+  });
+  const cards = [target, ...meldExtra];
+  if (!isValidMeld(cards)) throw new Error('ไพ่ที่ขุดประกอบเป็นชุดไม่ได้');
+  const pickedUnused = picked.filter((c) => !plan.meldCardIds.includes(c.id));
+  if (s.hands[pid].length - fromHand.length + pickedUnused.length < 1) {
+    throw new Error('ต้องเหลือใบปิดอย่างน้อย 1 ใบ — ถ้าจะลงหมดให้น็อค');
   }
+  s.discard = remaining;
+  takeFromHand(s, pid, fromHand);
+  s.hands[pid].push(...pickedUnused);
+  noteDug(s, pickedUnused);
+  placeMeld(s, pid, cards);
+  applyMeldBonuses(s, pid, cards);
+  applyPee(s, pid, cards, fromHand);
 
   // บันทึก "เก็บกองทิ้งสด" — ใบบนสุดถูกทิ้งตาที่แล้ว → ถ้าน็อคตานี้ คนทิ้งใบนั้น = โง่
   const top = topId && s.discardInfo[topId];
@@ -225,16 +213,6 @@ function applyMeldBonuses(s, pid, cards) {
         'SPETO_MELD', pid, `เกิดสเปโต ${c.id}`);
     }
   }
-}
-
-// โบนัสตอน "ฝาก" (layoff) — ต่างจากเกิด: หัวเข้าชุดได้(HEAD_MELD), สเปโต = ฝากสเปโต (ไม่ใช่เกิดสเปโต)
-function applyLayoffBonuses(s, pid, meld, card) {
-  if (card.id === s.headId && !s.headMelded) {
-    s.headMelded = true;
-    addEvent(s, score.collectFromOthers(pid, s.playerIds, s.config.bonus.headMeld),
-      'HEAD_MELD', pid, `เกิดหัว (ฝาก) ${card.id}`);
-  }
-  if (isSpeto(card)) applySpetoLayoff(s, pid, meld, card);
 }
 
 // ฝากสเปโต: เข้าชุดตัวเอง = +3/คนอื่น−1 · เข้าชุดคนอื่น = +3/ผู้เสีย−3 (ผู้เสีย=placedBy ใบที่ไปต่อ)
@@ -325,7 +303,8 @@ export function layoff(s, pid, cardId, meldId) {
   }
   takeFromHand(s, pid, [cardId]);
   m.cards.push({ card, placedBy: pid });
-  applyLayoffBonuses(s, pid, m, card); // เกิดหัว(ฝาก)/ฝากสเปโต
+  // ไพ่หัวอยู่ก้นกอง เอาออกได้ทางเกิดเท่านั้น จึงมีแค่โบนัสฝากสเปโต (ไม่ใช่เกิดสเปโต)
+  if (isSpeto(card)) applySpetoLayoff(s, pid, m, card);
   return s;
 }
 

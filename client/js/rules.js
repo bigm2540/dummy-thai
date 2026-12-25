@@ -23,7 +23,7 @@ export function bestGroups(hand) {
   return best.groups;
 }
 
-// ทุกทางที่เกิด/ฝากด้วยใบจากกองทิ้งได้ในตานี้
+// ทุกทางที่เกิดด้วยใบจากกองทิ้งได้ในตานี้ (ฝากจากกองตรงๆ ไม่ได้ ต้องเกิดก่อน)
 export function pickOptions(r) {
   const out = []; const hand = r.yourHand;
   r.discard.forEach((target, i) => {
@@ -37,13 +37,6 @@ export function pickOptions(r) {
       if (hand.length - fromHand + gain.length < 1) continue;
       const bonus = m.reduce((s, c) => s + (c.id === r.headId ? 3 : 0) + (isSpeto(c) ? 3 : 0), 0);
       out.push({ i, target, cards: m, gain, bonus, head: m.some((c) => c.id === r.headId), speto: m.some(isSpeto), plan: { meldCardIds: extra.map((c) => c.id) } });
-    }
-    if (r.youMelded) {
-      for (const m of r.melds) {
-        if (!canLayOff(target, meldCards(m))) continue;
-        const bonus = (target.id === r.headId ? 3 : 0) + (isSpeto(target) ? 3 : 0);
-        out.push({ i, target, meld: m, gain: above, bonus, head: target.id === r.headId, speto: isSpeto(target), plan: { layoffMeldId: m.id } });
-      }
     }
   });
   return out.sort((a, b) => b.bonus - a.bonus || a.gain.length - b.gain.length || (b.cards?.length ?? 1) - (a.cards?.length ?? 1));

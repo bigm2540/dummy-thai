@@ -1,5 +1,5 @@
 // หน้าจอทั้งหมด: รับ view จาก Net แล้ววาด ไม่ตัดสินกติกาเอง
-import { pickOptions, bestGroups, checkMeld, layoffTargets, discardRisk, timeoutMove, meldCards, isSpeto, isValidSet, settle, RANK_ORDER } from './rules.js';
+import { pickOptions, bestGroups, checkMeld, layoffTargets, discardRisk, timeoutMove, meldCards, isSpeto, isValidSet, settle, canLayOff, RANK_ORDER } from './rules.js';
 import { createNet } from './socket.js';
 import { esc } from './esc.js';
 import { goneState, hostNotice } from './peers.js';
@@ -205,11 +205,9 @@ function plan() { // สรุปว่าตอนนี้ทำอะไร�
   const who = r.playerIds[r.currentSeat];
   if (!mine) hint = P(who)?.connected === false ? `รอ ${nameOf(who)} กลับเข้าเกม` : `ตาของ ${nameOf(who)} ${r.phase === 'DRAW' ? 'กำลังเลือกจั่วหรือเกิด' : 'กำลังลงไพ่'}`;
   else if (r.phase === 'DRAW') {
-    // ใบจากกองเอามาลงเป็นชุด = เกิด · เอาไปต่อชุดบนโต๊ะ = ฝาก
-    const born = picks.some((o) => o.cards); const lays = picks.some((o) => o.meld); const word = born && lays ? 'เกิด/ฝาก' : lays ? 'ฝาก' : 'เกิด';
-    hint = r.lastTurn ? 'กองหมดแล้ว ตานี้เกิดแล้วน็อค หรือผ่านเพื่อจบรอบ' : prefs.assist && picks.length ? `จั่ว 1 ใบ หรือ${word}จากกองได้ ${picks.length} แบบ` : prefs.assist ? 'จั่ว 1 ใบ ใบในกองยังเข้าชุดไม่ได้' : 'จั่ว 1 ใบ หรือเกิดจากกองทิ้ง';
+    hint = r.lastTurn ? 'กองหมดแล้ว ตานี้เกิดแล้วน็อค หรือผ่านเพื่อจบรอบ' : prefs.assist && picks.length ? `จั่ว 1 ใบ หรือเกิดจากกองได้ ${picks.length} แบบ` : prefs.assist ? 'จั่ว 1 ใบ ใบในกองยังเข้าชุดไม่ได้' : 'จั่ว 1 ใบ หรือเกิดจากกองทิ้ง';
     btns.push(a.includes('PASS') ? ['pass', 'ผ่าน จบรอบ', ''] : ['draw', 'จั่ว', 'go']);
-    btns.push(['pick', prefs.assist ? (!picks.length ? 'ยังเกิดไม่ได้' : lays && !born ? 'ฝากจากกอง' : word) : 'เกิด', picks.some((o) => o.bonus) && prefs.assist ? 'hot' : '', prefs.assist && !picks.length]);
+    btns.push(['pick', prefs.assist && !picks.length ? 'ยังเกิดไม่ได้' : 'เกิด', picks.some((o) => o.bonus) && prefs.assist ? 'hot' : '', prefs.assist && !picks.length]);
   } else if (r.yourHand.length === 1) {
     hint = 'เหลือใบปิดใบเดียวแล้ว'; btns.push(['knock', 'น็อค!', 'knock']);
   } else {
@@ -231,23 +229,21 @@ function planSolo(r, a, s, one) {
   const base = { r, mine: true, picks: [], cans: [], speto: a.includes('SHOW_SPETO') };
   if (r.phase === 'DRAW') {
     const d = dug(); const n = d.length + s.length; const above = d.length ? r.discard.length - 1 - r.discard.findIndex((c) => c.id === d[0].id) : 0;
-    const lay = d.length === 1 && !s.length && r.youMelded;
     const hint = !d.length ? (r.lastTurn ? 'กองหมดแล้ว ตานี้เกิดแล้วน็อค หรือผ่านเพื่อจบรอบ' : 'จั่ว หรือแตะใบในกองกับไพ่ในมือที่จะลงเป็นชุด')
-      : `${lay ? 'ใช้' : 'เกิดด้วย'} ${d[0].rank}${GLYPH[d[0].suit]}\uFE0E ${above ? `ได้อีก ${above} ใบที่ทับอยู่` : ''} ${lay ? 'เลือกไพ่ที่เข้าชุด หรือแตะชุดบนโต๊ะเพื่อฝาก' : `เลือกแล้ว ${n} ใบ`}`;
-    return { ...base, hint, cans: lay ? r.melds : [], btns: [a.includes('PASS') ? ['pass', 'ผ่าน จบรอบ', ''] : ['draw', 'จั่ว', d.length ? '' : 'go'], ['pick', 'เกิด', 'go', !d.length || n < 3]] };
+      : `เกิดด้วย ${d[0].rank}${GLYPH[d[0].suit]}\uFE0E ${above ? `ได้อีก ${above} ใบที่ทับอยู่` : ''} เลือกแล้ว ${n} ใบ`;
+    return { ...base, hint, btns: [a.includes('PASS') ? ['pass', 'ผ่าน จบรอบ', ''] : ['draw', 'จั่ว', d.length ? '' : 'go'], ['pick', 'เกิด', 'go', !d.length || n < 3]] };
   }
   const lay = one && a.includes('LAYOFF');
   const hint = r.openedFromHand ? 'เกิดจากมือแล้ว ต้องลงต่อให้น็อคในตานี้' : lay ? 'ทิ้งใบนี้ หรือแตะชุดบนโต๊ะเพื่อฝาก' : s.length ? `เลือกแล้ว ${s.length} ใบ` : 'เลือกไพ่เพื่อลงชุด ฝาก หรือทิ้ง 1 ใบ';
   return { ...base, hint, cans: lay ? r.melds : [], btns: [['meld', 'เกิด', s.length >= 3 ? 'go' : '', s.length < 3], ['layoff', 'ฝาก', '', !lay], ['discard', 'ทิ้ง', one ? 'go' : '', !one || r.openedFromHand]] };
 }
 function layTo(card, m) {
-  if (view.round.phase === 'DRAW') { const o = pickOptions(view.round).find((q) => q.meld?.id === m && q.target.id === card.id); if (o) act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); else toast('ใบนี้ฝากเข้าชุดนั้นไม่ได้'); return; }
   if (layoffTargets(card, view.round).some((q) => q.id === m)) act('LAYOFF', { cardId: card.id, meldId: m });
   else toast(view.round.openedFromHand ? 'ฝากตรงนี้ไม่ได้ หรือฝากแล้วจะน็อคไม่ได้' : 'ใบนี้ฝากเข้าชุดนั้นไม่ได้');
 }
 function pickSolo() {
   const r = view.round; const ids = [...dug(), ...selected()].map((c) => c.id); const first = dug()[0].id;
-  const o = pickOptions(r).find((q) => q.cards && q.target.id === first && q.cards.length === ids.length && q.cards.every((c) => ids.includes(c.id)));
+  const o = pickOptions(r).find((q) => q.target.id === first && q.cards.length === ids.length && q.cards.every((c) => ids.includes(c.id)));
   if (o) act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); else toast('ไพ่ที่เลือกยังลงเป็นตองหรือเรียงไม่ได้');
 }
 
@@ -405,16 +401,19 @@ const sumText = () => { const raw = (id) => P(id)?.name ?? 'ผู้เล่�
 function openSheet(title, html, cls = '') { sheet.className = cls; sheet.innerHTML = `<div class="sh"><header><h2>${title}</h2>${clock && isTurn(view) ? RING : ''}<button class="ib" data-do="close" aria-label="ปิด">✕</button></header><div class="body">${html}</div></div>`; if (!sheet.open) sheet.showModal(); }
 function closeSheet() { if (sheet.open) sheet.close(); }
 sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
+// บอกให้ชัดเมื่อแตะใบที่ต่อชุดบนโต๊ะได้ แต่เอาจากกองมาฝากเลยไม่ได้
+const noPick = (r, i) => (r.youMelded && r.melds.some((m) => canLayOff(r.discard[i], meldCards(m)))
+  ? 'ฝากจากกองเลยไม่ได้ ต้องเกิดจากกองก่อน แล้วค่อยฝาก' : 'ใบนี้ยังเข้าชุดกับไพ่ในมือไม่ได้');
 function pickSheet(only) {
   const all = pickOptions(view.round); const opts = only == null ? all : all.filter((o) => o.i === only);
-  if (!opts.length) { toast(only == null ? 'ตอนนี้ยังไม่มีใบในกองที่เกิดได้' : 'ใบนี้ยังเข้าชุดกับไพ่ในมือไม่ได้'); return; }
-  openSheet(only == null ? (opts.every((o) => o.meld) ? 'ฝากใบไหน' : 'เกิดแบบไหน') : 'ใช้ใบนี้ทำอะไร', `<div class="opts">${opts.map((o) => { const k = all.indexOf(o);
-    return `<button type="button" class="opt" data-opt="${k}"><span class="ot"><b>${o.meld ? 'ฝาก' : `เกิด${isValidSet(o.cards) ? 'ตอง' : 'เรียง'}ด้วย`} ${o.target.rank}${GLYPH[o.target.suit]}\uFE0E${o.meld ? ` เข้าชุดของ${nameOf(o.meld.ownerId)}` : ''}</b>${o.head ? '<i class="tag">เกิดหัว +3</i>' : ''}${o.speto ? '<i class="tag">สเปโต +3</i>' : ''}</span>
-      ${mini(o.meld ? tidy([...meldCards(o.meld), o.target]) : tidy(o.cards), o.target.id)}<span class="gain">${o.gain.length ? `ติดมาเข้ามืออีก ${o.gain.length} ใบ ${mini(o.gain)}` : 'ไม่มีไพ่ติดมา'}</span></button>`; }).join('')}</div>`, 'pick');
+  if (!opts.length) { toast(only == null ? 'ตอนนี้ยังไม่มีใบในกองที่เกิดได้' : noPick(view.round, only)); return; }
+  openSheet(only == null ? 'เกิดแบบไหน' : 'ใช้ใบนี้ทำอะไร', `<div class="opts">${opts.map((o) => { const k = all.indexOf(o);
+    return `<button type="button" class="opt" data-opt="${k}"><span class="ot"><b>เกิด${isValidSet(o.cards) ? 'ตอง' : 'เรียง'}ด้วย ${o.target.rank}${GLYPH[o.target.suit]}\uFE0E</b>${o.head ? '<i class="tag">เกิดหัว +3</i>' : ''}${o.speto ? '<i class="tag">สเปโต +3</i>' : ''}</span>
+      ${mini(tidy(o.cards), o.target.id)}<span class="gain">${o.gain.length ? `ติดมาเข้ามืออีก ${o.gain.length} ใบ ${mini(o.gain)}` : 'ไม่มีไพ่ติดมา'}</span></button>`; }).join('')}</div>`, 'pick');
 }
 const RULES = [['เป้าหมาย', 'ลงไพ่ให้หมดมือจนเหลือ 1 ใบ แล้วกดน็อค'], ['ตาหนึ่งทำอะไร', 'จั่วหรือเกิดจากกองทิ้ง ลงชุดหรือฝากเพิ่มได้ แล้วทิ้ง 1 ใบ'], ['ตอง', 'เลขเดียวกันต่างดอก 3 ใบขึ้นไป'], ['เรียง', 'ดอกเดียวกันเลขติดกัน 3 ใบขึ้นไป โดย A สูงสุด ใช้ A-2-3 ไม่ได้'],
-  ['เกิด', 'เอาใบจากกองทิ้งมาลงเป็นตองหรือเรียงกับไพ่ในมือทันที ใบที่ทับอยู่ด้านบนติดมาเข้ามือ'], ['เกิดครั้งแรก', 'ต้องใช้ใบจากกองทิ้ง เว้นแต่ลงหมดมือได้ในตานั้น'], ['ฝาก', 'เกิดแล้วจึงเอาไพ่ไปต่อชุดบนโต๊ะได้ ทั้งของตัวเองและของเพื่อน'], ['ไพ่หัว', 'ใบที่มีมงกุฎ เอาไปเกิดได้ +3'], ['สเปโต', '2♣ กับ Q♠ เกิดได้ +3 แต่ถือค้างจนจบรอบเสีย 3'],
-  ['ทิ้งดัมมี่ / ทิ้งเต็ม', 'ทิ้งใบที่ฝากได้ หรือทิ้งแล้วเข้าชุดกับไพ่ในกองทิ้ง (ไม่ต้องอยู่ติดกัน) เสีย 3'], ['ปี้', 'ทิ้งแล้วในกองมีหัวหรือสเปโต (รวมใบที่ทิ้งเอง) ที่คนอื่นใช้ไพ่ในมือแค่ใบเดียวก็เก็บไปเกิดได้ ถ้ามีคนเอาไปเกิดก่อนวนครบรอบ เสีย 3 หรือเสีย 6 ถ้าได้ทั้งหัวและสเปโต'], ['เสียน้อย / กลาง / มาก', 'มีคนน็อค คนแพ้เทียบแต้มไพ่ที่เกิดลบแต้มค้างมือ มากสุดเสีย 1 ถัดไปเสีย 2 น้อยสุดเสีย 3 ใครไม่เคยเกิดเลย (มืด) เสีย 3 ทันที'], ['แต้มไพ่', '2 ถึง 9 ใบละ 5, 10 J Q K ใบละ 10, A 15, สเปโต 50, ไพ่หัวที่เกิดแล้ว 50'], ['โง่', 'ทิ้งแล้วคนถัดไปเอาใบนั้นไปใช้แล้วน็อค จ่ายแทนทั้งวงและวนทิศกลับ'], ['น็อคมืด / น็อคสี', 'น็อคโดยไม่เคยเกิดมาก่อน หรือไพ่ดอกเดียวล้วน คูณ 2 ทำได้ทั้งคู่คูณ 4'], ['หมดเวลา', 'ระบบจั่วให้แล้วทิ้ง 1 ใบ เลือกใบที่ไม่เสียแต้มและไม่แตกชุดก่อน หมดเวลา 2 ตาติดกัน ตาต่อไปเหลือ 10 วินาทีจนกว่าจะกลับมาเล่นเอง']];
+  ['เกิด', 'เอาใบจากกองทิ้งมาลงเป็นตองหรือเรียงกับไพ่ในมือทันที ใบที่ทับอยู่ด้านบนติดมาเข้ามือ'], ['เกิดครั้งแรก', 'ต้องใช้ใบจากกองทิ้ง เว้นแต่ลงหมดมือได้ในตานั้น'], ['ฝาก', 'เกิดแล้วจึงเอาไพ่ในมือไปต่อชุดบนโต๊ะได้ ทั้งของตัวเองและของเพื่อน เอาใบจากกองมาฝากเลยไม่ได้ ต้องเกิดจากกองก่อน แล้วค่อยฝากใบที่ติดมา'], ['ไพ่หัว', 'ใบที่มีมงกุฎ เอาไปเกิดได้ +3'], ['สเปโต', '2♣ กับ Q♠ เกิดได้ +3 แต่ถือค้างจนจบรอบเสีย 3'],
+  ['ทิ้งดัมมี่ / ทิ้งเต็ม', 'ทิ้งใบที่ฝากได้ หรือทิ้งแล้วเข้าชุดกับไพ่ในกองทิ้ง (ไม่ต้องอยู่ติดกัน) เสีย 3'], ['ปี้', 'ทิ้งแล้วในกองมีหัวหรือสเปโต (รวมใบที่ทิ้งเอง) ที่คนอื่นใช้ไพ่ในมือแค่ใบเดียวก็เก็บไปเกิดได้ ถ้ามีคนเอาไปเกิดก่อนวนครบรอบ เสีย 3 หรือเสีย 6 ถ้าได้ทั้งหัวและสเปโต'], ['เสียน้อย / กลาง / มาก', 'มีคนน็อค คนแพ้เทียบแต้มไพ่ที่เกิดลบแต้มค้างมือ มากสุดเสีย 1 ถัดไปเสีย 2 น้อยสุดเสีย 3 ใครมืดเสีย 3 ทันที'], ['มืด', 'คือคนที่ยังไม่เคยเกิดเลยในรอบนั้น ถ้าแพ้ตอนจบรอบจะเสียมาก 3 ทันทีโดยไม่ดูแต้ม มืดหลายคนก็เสีย 3 ทุกคน ถ้าคนชนะน็อคมืดหรือน็อคสี ยอดนี้คูณตาม ส่วนรอบที่มีคนโง่ คนโง่จ่ายแทน'], ['แต้มไพ่', '2 ถึง 9 ใบละ 5, 10 J Q K ใบละ 10, A 15, สเปโต 50, ไพ่หัวที่เกิดแล้ว 50'], ['โง่', 'ทิ้งแล้วคนถัดไปเอาใบนั้นไปใช้แล้วน็อค จ่ายแทนทั้งวง 6 (คูณตามแบบน็อค) และวนทิศกลับ ถ้าคนนั้นน็อคมืดเป็นโง่มืด จ่าย 12 และถ้าน็อคมืดตั้งแต่รอบแรกเป็นโง่มืดจนชนมืด จ่าย 24'], ['น็อคมืด / น็อคสี', 'น็อคโดยไม่เคยเกิดมาก่อน หรือไพ่ดอกเดียวล้วน คูณ 2 ทำได้ทั้งคู่คูณ 4'], ['หมดเวลา', 'ระบบจั่วให้แล้วทิ้ง 1 ใบ เลือกใบที่ไม่เสียแต้มและไม่แตกชุดก่อน หมดเวลา 2 ตาติดกัน ตาต่อไปเหลือ 10 วินาทีจนกว่าจะกลับมาเล่นเอง']];
 const rulesSheet = () => openSheet('กติกาย่อ', `<dl class="rules">${RULES.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`);
 const sw = (k, t, d) => `<label class="sw"><span><b>${t}</b><small>${d}</small></span><input type="checkbox" role="switch" data-pref="${k}" ${prefs[k] ? 'checked' : ''}></label>`;
 function menuSheet() {
@@ -466,7 +465,7 @@ document.addEventListener('click', (e) => {
   else if (d.opt) { const o = pickOptions(view.round)[+d.opt]; act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); }
   else if (d.lay) act('LAYOFF', { cardId: d.c, meldId: d.lay });
   else if (d.grp) { const g = d.grp.split(','); const on = g.every((id) => sel.has(id)) && sel.size === g.length; sel = new Set(on ? [] : g); draw(); }
-  else if (d.mid) layTo(selected()[0] || dug()[0], d.mid);
+  else if (d.mid) layTo(selected()[0], d.mid);
 });
 
 // ---------- ลากไพ่: จัดมือ / วางที่กอง = ทิ้ง / วางที่ชุด = ฝาก ----------

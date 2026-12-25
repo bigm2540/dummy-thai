@@ -41,10 +41,19 @@ test('pickOptions: เสนอเฉพาะใบที่เก็บได�
   assert.deepEqual(rules.pickOptions(round({ yourHand: cs('S7', 'H7'), discard: cs('D7') })), []);
 });
 
-test('pickOptions: ยังไม่เปิด ฝากจากกองไม่ได้', () => {
+test('pickOptions: ฝากจากกองตรงๆ ไม่ได้ ทั้งก่อนและหลังเกิด', () => {
   const base = { yourHand: cs('C2', 'CK'), discard: cs('C7'), melds: [meld('M1', 'B', 'S7', 'H7', 'D7')] };
   assert.deepEqual(rules.pickOptions(round({ ...base, youMelded: false })), []);
-  assert.equal(rules.pickOptions(round(base))[0].plan.layoffMeldId, 'M1');
+  assert.deepEqual(rules.pickOptions(round(base)), []);
+});
+
+test('pickOptions: ตัวอย่างผู้ใช้ เก็บได้ทางเดียวคือ A (ตอง A) แล้ว J♥ 9♥ ติดมา', () => {
+  const r = round({ yourHand: cs('DA', 'SA', 'H2'), discard: cs('H4', 'H5', 'HA', 'HJ', 'H9'), melds: [meld('M1', 'A', 'H6', 'H7', 'H8')] });
+  const opts = rules.pickOptions(r);
+  assert.equal(opts.length, 1);
+  assert.equal(opts[0].target.id, 'HA');
+  assert.deepEqual(opts[0].plan.meldCardIds.sort(), ['DA', 'SA']);
+  assert.deepEqual(opts[0].gain.map((x) => x.id), ['HJ', 'H9']);
 });
 
 test('finishStep: บอกก้าวต่อไปจนเหลือใบเดียว หรือ null ถ้าทางตัน', () => {
