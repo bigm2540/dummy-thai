@@ -365,6 +365,13 @@ export function knock(s, pid, faceDownCardId, rng = Math.random) {
   const faceDown = hand[0];
   s.winnerId = pid;
 
+  // ผู้แพ้ = อีก 3 คน
+  const losers = s.playerIds.filter((id) => id !== pid).map((id) => ({
+    id,
+    net: score.playerNet({ melded: cardsPlacedBy(s, id), hand: s.hands[id] }, s.headId),
+    forcedBig: !s.playerStates[id].hasMelded, // มืด = ไม่เกิดเลย → เสียมาก
+  }));
+
   // โง่: คนน็อค "เก็บกองทิ้งสด" ตานี้ → คนทิ้งใบนั้นจ่ายแทนทั้งวง + วนทิศ
   const ngoh = s.foolPickup && s.foolPickup.knocker === pid && s.foolPickup.turnNo === s.turnNo;
   if (ngoh) {
@@ -373,16 +380,11 @@ export function knock(s, pid, faceDownCardId, rng = Math.random) {
     const chonMued = isDark && s.turnNo <= s.playerIds.length;
     const mult = chonMued ? 4 : null; // null = ใช้ตัวคูณตาม knockType
     const label = chonMued ? 'โง่มืดจนชนมืด' : isDark ? 'โง่มืด' : 'โง่';
-    addEvent(s, objToDeltas(score.placementNgoh(pid, s.foolPickup.fool, knockType, s.config, mult)),
-      'KNOCK_NGOH', pid, `${label} (${knockType})`);
+    const n = score.placementNgoh(pid, s.foolPickup.fool, losers, knockType, s.config, mult, rng);
+    addEvent(s, objToDeltas(n.deltas), 'KNOCK_NGOH', pid, `${label} (${knockType})`, { shares: n.shares, mult: n.mult });
     s.direction *= -1; // วนทิศเมื่อโง่
   } else {
-    // ผลแพ้ชนะปกติ — ผู้แพ้ = อีก 3 คน
-    const losers = s.playerIds.filter((id) => id !== pid).map((id) => ({
-      id,
-      net: score.playerNet({ melded: cardsPlacedBy(s, id), hand: s.hands[id] }, s.headId),
-      forcedBig: !s.playerStates[id].hasMelded, // มืด = ไม่เกิดเลย → เสียมาก
-    }));
+    // ผลแพ้ชนะปกติ
     const deltas = score.placementNormal(pid, losers, knockType, s.config, rng);
     addEvent(s, objToDeltas(deltas), 'KNOCK', pid, `น็อค (${knockType})`, score.lossTiersOf(deltas, knockType, s.config));
   }

@@ -29,7 +29,14 @@ export function heroText(s, end, nameOf) {
 // บอกว่าทำไมใครเสียน้อยเสียมาก
 export function whyRank(s, end, nameOf) {
   if (!end || !s.rows[0].hand) return ''; // เซิร์ฟเวอร์รุ่นก่อนยังไม่ส่งไพ่มา
-  if (end.type === 'KNOCK_NGOH') return 'รอบนี้ไม่ต้องเทียบแต้มสุทธิ เพราะมีคนโง่จ่ายแทนทั้งวง';
+  if (end.type === 'KNOCK_NGOH') {
+    if (!end.shares) return 'รอบนี้ไม่ต้องเทียบแต้มสุทธิ เพราะมีคนโง่จ่ายแทนทั้งวง';
+    const parts = s.rows.filter((x) => end.shares[x.playerId])
+      .sort((a, b) => end.shares[a.playerId] - end.shares[b.playerId] || isFool(b) - isFool(a));
+    const sum = parts.reduce((a, x) => a + end.shares[x.playerId], 0);
+    const list = parts.map((x) => `${nameOf(x.playerId)} ${end.shares[x.playerId]}${isFool(x) ? ' (โง่)' : x.dark ? ' (มืด)' : ''}`);
+    return `คนโง่จ่ายแทนทั้งวง: ${list.join(' + ')} = ${sum}${end.mult > 1 ? ` คูณ ${end.mult} = ${sum * end.mult}` : ''}`;
+  }
   const lose = s.rows.filter((x) => x.playerId !== s.winnerId);
   const open = lose.filter((x) => !x.dark);
   const ties = [...new Set(open.map((x) => x.net))]

@@ -120,14 +120,30 @@ test('placementNormal: น็อคมืด ×2 → ผู้ชนะ +12 / �
   assert.ok(isZeroSum(d));
 });
 
-test('placementNgoh: โง่ +6/−6, โง่มืด +12/−12, คนอื่น 0', () => {
-  const ngoh = placementNgoh('C', 'B', 'normal');
-  assert.equal(ngoh.C, 6); assert.equal(ngoh.B, -6);
-  assert.ok(isZeroSum(ngoh));
+// ตารางค่าโง่จากเจ้าของเกม: คนโง่จ่ายแทนคนแพ้ทั้ง 3 คนรวมกัน (โง่และมืด = เสียมาก 3)
+// B = คนโง่ · คอลัมน์ extraDark = คนมืดอีกกี่คนนอกจากคนโง่
+const ngohLosers = (extraDark) => [
+  { id: 'A', net: 10, forcedBig: extraDark >= 2 },
+  { id: 'B', net: 90 },                         // คนโง่: แต้มดีแค่ไหนก็เสียมาก
+  { id: 'D', net: 5, forcedBig: extraDark >= 1 },
+];
+for (const [knockType, extraDark, pay] of [
+  ['normal', 0, 6], ['normal', 1, 7], ['normal', 2, 9],
+  ['dark', 0, 12], ['dark', 1, 14], ['dark', 2, 18],
+  ['color', 0, 12], ['color', 1, 14], ['color', 2, 18],
+  ['darkColor', 0, 24], ['darkColor', 1, 28], ['darkColor', 2, 36],
+]) {
+  test(`โง่ ${knockType} + คนมืดอื่น ${extraDark} คน → คนโง่จ่าย ${pay} คนอื่น 0`, () => {
+    const { deltas } = placementNgoh('C', 'B', ngohLosers(extraDark), knockType);
+    assert.deepEqual(deltas, { C: pay, B: -pay });
+  });
+}
 
-  const dark = placementNgoh('C', 'B', 'dark');
-  assert.equal(dark.C, 12); assert.equal(dark.B, -12);
-  assert.equal(dark.A, undefined); // คนอื่นไม่เสีย
+test('โง่: คนโง่เป็นคนมืดด้วยก็นับ 3 ครั้งเดียว ไม่คิดซ้ำ', () => {
+  const losers = ngohLosers(0).map((l) => (l.id === 'B' ? { ...l, forcedBig: true } : l));
+  const { deltas, shares } = placementNgoh('C', 'B', losers, 'normal');
+  assert.equal(deltas.B, -6);
+  assert.deepEqual(shares, { A: 1, D: 2, B: 3 });
 });
 
 // ---------- เงิน ----------
@@ -142,7 +158,7 @@ test('doc 07 §3.1 — รอบที่มีโง่มืด → A+6 B−13
   const totals = aggregate(
     collectFromOthers('A', IDS, DEFAULT_CONFIG.bonus.headMeld), // เกิดหัว
     payOne('D', 'A', DEFAULT_CONFIG.spetoLayoffOther),          // ฝากสเปโต: D−3, A+3
-    placementNgoh('C', 'B', 'dark'),                            // โง่มืด: C+12, B−12
+    placementNgoh('C', 'B', ngohLosers(0), 'dark').deltas,      // โง่มืด: C+12, B−12
   );
   assert.equal(totals.A, 6);
   assert.equal(totals.B, -13);

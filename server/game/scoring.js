@@ -5,7 +5,6 @@ import { faceValue, isSpeto } from './constants.js';
 
 // ค่าคะแนนทั้งหมด (custom ได้ตอนสร้างห้อง)
 export const DEFAULT_CONFIG = Object.freeze({
-  knockWin: 6,                                   // คะแนนน็อคพื้นฐาน
   lossTiers: [-1, -2, -3],                        // เสียน้อย / กลาง / มาก
   knockMultiplier: { normal: 1, dark: 2, color: 2, darkColor: 4 },
   // โบนัส: perOther = คนอื่นจ่ายคนละเท่าไร (ผู้ทำได้ = perOther × จำนวนคนอื่น) → zero-sum
@@ -121,12 +120,17 @@ export function lossTiersOf(deltas, knockType, config = DEFAULT_CONFIG) {
   return { mult, tiers };
 }
 
-// น็อคจากการโง่: คนโง่จ่ายแทนทั้งวง → คนน็อค +knockWin×mult, คนโง่ −เท่ากัน, คนอื่น 0
+// น็อคจากการโง่: คนโง่จ่ายแทนทั้งวง = ยอดที่คนแพ้ทั้ง 3 คนต้องเสียรวมกัน × ตัวคูณ (คนอื่น 0)
+// คนโง่และคนมืดนับเสียมาก (3) · ที่เหลือเสียน้อย/กลางตามแต้มสุทธิ → มืดอื่น 0/1/2 คน = 6/7/9
+// losers: เหมือน rankLosers และต้องมีคนโง่อยู่ด้วย
 // multOverride: ใส่ตัวคูณตรงๆ (เช่น โง่มืดจนชนมืด = ×4) ทับค่าจาก knockType
-export function placementNgoh(knockerId, foolId, knockType, config = DEFAULT_CONFIG, multOverride = null) {
+// คืน { deltas, shares: { [id]: ส่วนของแต่ละคนก่อนคูณ (เลขบวก) }, mult }
+export function placementNgoh(knockerId, foolId, losers, knockType, config = DEFAULT_CONFIG, multOverride = null, rng = Math.random) {
   const mult = multOverride ?? config.knockMultiplier[knockType] ?? 1;
-  const amount = config.knockWin * mult;
-  return { [knockerId]: amount, [foolId]: -amount };
+  const ranked = rankLosers(losers.map((l) => (l.id === foolId ? { ...l, forcedBig: true } : l)), config, rng);
+  const shares = Object.fromEntries(Object.entries(ranked).map(([id, tier]) => [id, -tier]));
+  const amount = Object.values(shares).reduce((a, b) => a + b, 0) * mult;
+  return { deltas: { [knockerId]: amount, [foolId]: -amount }, shares, mult };
 }
 
 // ---------- รวม + เงิน ----------

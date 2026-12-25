@@ -645,6 +645,41 @@ test('โง่มืดจนชนมืด: น็อคมืดตั้ง
   assert.ok(isZeroSum(t));
 });
 
+// เคสจากหน้าจอจริง: เจ๊เกียวเสียน้อย 1 + คนมืด 3 + คนโง่ 3 = 7
+function ngohRound({ darkIds = [], turnNo = 4 } = {}) {
+  const s = startRound({ playerIds: P });
+  s.headId = 'X0';
+  s.phase = 'ACTION'; s.currentSeat = 1; s.turnNo = turnNo; s.direction = 1;
+  s.hands.B = cs('S9', 'S5'); discard(s, 'B', 'S9');
+  if (turnNo > 4) s.playerStates.C = { hasMelded: true, firstMeldTurn: 2 };
+  s.hands.C = cs('H9', 'D9', 'SK');
+  pickDiscard(s, 'C', s.discard.length - 1, { meldCardIds: ['H9', 'D9'] });
+  for (const [id, card] of [['A', 'S2'], ['B', 'S5'], ['D', 'S3']]) {
+    s.hands[id] = cs(card);
+    s.playerStates[id] = darkIds.includes(id) ? { hasMelded: false } : { hasMelded: true, firstMeldTurn: 1 };
+  }
+  knock(s, 'C', 'SK', () => 0);
+  return s;
+}
+
+test('โง่ + คนมืดอื่น 1 คน → คนโง่จ่าย 7, คนมืดไม่เสีย', () => {
+  const s = ngohRound({ darkIds: ['A'], turnNo: 8 });
+  const ev = s.events.find((e) => e.type === 'KNOCK_NGOH');
+  assert.deepEqual(totals(s), { C: 7, B: -7 });
+  assert.deepEqual(ev.shares, { D: 1, A: 3, B: 3 });
+  assert.equal(ev.mult, 1);
+});
+
+test('โง่ + คนมืดอื่น 2 คน → คนโง่จ่าย 9', () => {
+  assert.deepEqual(totals(ngohRound({ darkIds: ['A', 'D'], turnNo: 8 })), { C: 9, B: -9 });
+});
+
+test('โง่มืดจนชนมืด + คนมืดอื่น 1 คน → 7 × 4 = 28', () => {
+  const s = ngohRound({ darkIds: ['A'], turnNo: 2 });
+  assert.deepEqual(totals(s), { C: 28, B: -28 });
+  assert.equal(s.events.find((e) => e.type === 'KNOCK_NGOH').mult, 4);
+});
+
 test('ไม่โง่: น็อคด้วยการจั่วกอง (ไม่ได้เก็บกองทิ้งสด) → placement ปกติ', () => {
   const s = startRound({ playerIds: P });
   s.phase = 'ACTION'; s.currentSeat = 0; s.turnNo = 3; s.headId = 'D9';

@@ -43,6 +43,13 @@ test('มีคนโง่: บอกว่าใครจ่าย และ�
   assert.match(whyRank(s, end, nameOf), /ไม่ต้องเทียบ/);
 });
 
+test('มีคนโง่: บอกที่มาของยอด ว่าจ่ายแทนใครเท่าไร แล้วคูณเท่าไร', () => {
+  const end = { type: 'KNOCK_NGOH', note: 'โง่ (normal)', mult: 1, shares: { p2: 3, p3: 3, p4: 1 } };
+  const s = { winnerId: 'p1', rows: [row('p1', 40), row('p2', 0, { breakdown: [{ type: 'KNOCK_NGOH', amount: -7 }] }), row('p3', -35, { dark: true }), row('p4', 90)] };
+  assert.equal(whyRank(s, end, nameOf), 'คนโง่จ่ายแทนทั้งวง: มิ้นท์ 1 + โต้ง 3 (โง่) + ปอ 3 (มืด) = 7');
+  assert.ok(whyRank(s, { ...end, mult: 2 }, nameOf).endsWith('= 7 คูณ 2 = 14'));
+});
+
 test('คนแพ้สุทธิเท่ากัน: บอกชื่อ ส่วนคนมืดไม่นับว่าเท่า', () => {
   const s = { winnerId: 'p1', rows: [row('p1', 50), row('p2', -5), row('p3', -5), row('p4', -5, { dark: true })] };
   const why = whyRank(s, knock, nameOf);
