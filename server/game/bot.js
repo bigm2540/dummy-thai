@@ -100,11 +100,11 @@ const DROP = {
     const special = (c) => isSpeto(c) || c.id === r.headId;
     return least(hand, (c) => {
       let cost = discardRisk(c, r).cost;
-      // ใบเดียวจากมือเพื่อนก็เกิดได้ (ถ้ามีหัวหรือสเปโตในชุดด้วย = โดนปี้)
+      // ใบเดียวจากมือเพื่อนก็เกิดได้ (ถ้าชุดมีหัวหรือสเปโต รวมใบของเพื่อนเอง = โดนปี้)
       for (const u of unseen) {
         const m = allMelds([...pile, c, u]).filter((x) => x.includes(c) && x.includes(u));
         if (!m.length) continue;
-        const pee = m.some((x) => x.some((q) => q !== u && special(q))) ? 3 : 0;
+        const pee = m.some((x) => x.some(special)) ? 3 : 0;
         cost += held * (W.feed1 + pee + few * W.fool / 3);
       }
       const mates = unseen.filter((u) => linked(u, c));

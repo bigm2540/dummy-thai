@@ -160,8 +160,8 @@ export function pickDiscard(s, pid, targetIndex, plan = {}) {
 // ใบที่ขุดติดมือในตานี้ ถ้าลงต่อในตาเดียวกันยังนับเป็น "มาจากกอง" (ปี้) ไม่ใช่ไพ่ในมือเดิม
 const noteDug = (s, cards) => { s.dug = { turnNo: s.turnNo, ids: cards.map((c) => c.id) }; };
 
-// ปี้: ทิ้งแล้วในกองมีหัว/สเปโต (อยู่ก่อนแล้ว หรือเป็นใบที่ทิ้งเอง) ที่คนเก็บใช้ไพ่ในมือแค่ใบเดียวก็เกิดได้
-// ไม่นับ: ใบพิเศษมาจากมือคนเก็บ · ต้องใช้ไพ่ในมือ 2 ใบขึ้นไป
+// ปี้: ทิ้งแล้วคนเก็บใช้ไพ่ในมือแค่ใบเดียวก็เกิดได้ และชุดนั้นมีหัว/สเปโต
+// สเปโตนับทุกที่: อยู่ในกองก่อนแล้ว เป็นใบที่ทิ้ง หรือเป็นใบเดียวจากมือคนเก็บ · ต้องใช้ไพ่ในมือ 2 ใบขึ้นไปไม่นับ
 // หมดอายุเมื่อวนครบรอบกลับมาถึงคนทิ้ง · ได้ทั้งหัว+สเปโต = peeBoth (−2/คน), อย่างเดียว = peeSingle (−1/คน)
 function applyPee(s, digger, meldCards, fromHand) {
   const hand = meldCards.filter((c) => fromHand.includes(c.id));
@@ -175,7 +175,6 @@ function applyPee(s, digger, meldCards, fromHand) {
     const kinds = [[], ...hand.map((c) => [c])]
       .flatMap((one) => allMelds([...upToX, ...one]))
       .filter((m) => m.includes(x))
-      .map((m) => m.filter((c) => upToX.includes(c)))
       .map((m) => [m.some((c) => c.id === s.headId) && 'หัว', m.some(isSpeto) && 'สเปโต'].filter(Boolean))
       .reduce((best, k) => (k.length > best.length ? k : best), []);
     if (!kinds.length) continue;

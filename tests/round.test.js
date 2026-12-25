@@ -454,9 +454,23 @@ test('ปี้หัว+สเปโต: อยู่ในกองทั้�
   assert.deepEqual(peeScene({ head: 'C3', pile: ['C3', 'C2'], x: 'C5', hand: ['C4'], use: ['C2', 'C5', 'C4'] }),
     { by: 'B', note: 'ปี้ หัว+สเปโต (C5)', amount: -6 });
 });
-test('ปี้: สเปโตมาจากมือคนเก็บ → นับแค่หัวที่อยู่ในกอง', () => {
+test('ปี้หัว+สเปโต: หัวอยู่ในกอง สเปโตมาจากมือคนเก็บ → −2/คน', () => {
   assert.deepEqual(peeScene({ head: 'C3', pile: ['C3'], x: 'C4', hand: ['C2'], use: ['C4', 'C2'] }),
-    { by: 'B', note: 'ปี้ หัว (C4)', amount: -3 });
+    { by: 'B', note: 'ปี้ หัว+สเปโต (C4)', amount: -6 });
+});
+test('ปี้สเปโต: กองมี 2♥ ทิ้ง 2♠ คนเก็บมี 2♣ → คนทิ้ง 2♠ เสีย', () => {
+  assert.deepEqual(peeScene({ pile: ['H2'], x: 'S2', hand: ['C2'], use: ['S2', 'C2'] }),
+    { by: 'B', note: 'ปี้ สเปโต (S2)', amount: -3 });
+});
+test('ไม่ปี้: กองมี 2♥ ทิ้ง 2♠ คนเก็บเกิดด้วย 2♦ (ไม่มีสเปโต)', () => {
+  assert.equal(peeScene({ pile: ['H2'], x: 'S2', hand: ['D2'], use: ['S2', 'D2'] }), undefined);
+});
+test('ปี้สเปโต: ใช้กับ Q♠ ในมือคนเก็บด้วย (เรียง J-Q-K และตอง Q)', () => {
+  assert.equal(peeScene({ pile: ['SJ'], x: 'SK', hand: ['SQ'], use: ['SK', 'SQ'] })?.note, 'ปี้ สเปโต (SK)');
+  assert.equal(peeScene({ pile: ['HQ'], x: 'DQ', hand: ['SQ'], use: ['DQ', 'SQ'] })?.note, 'ปี้ สเปโต (DQ)');
+});
+test('ไม่ปี้: สเปโตในมือ แต่ต้องใช้ไพ่ในมือ 2 ใบ', () => {
+  assert.equal(peeScene({ pile: [], x: 'S2', hand: ['C2', 'D2'], use: ['C2', 'D2'] }), undefined);
 });
 test('ปี้: ใบเดียวก็เกิดได้ แต่คนเก็บลงยาวกว่านั้น → ยังปี้', () => {
   assert.equal(peeScene({ head: 'C3', pile: ['C3'], x: 'C4', hand: ['C5', 'C6'], use: ['C4', 'C5', 'C6'] })?.amount, -3);
@@ -508,6 +522,40 @@ test('ปี้หมดอายุ: วนครบรอบแล้วไม
   assert.deepEqual(peeAfter(3), []); // กลับมาถึง A เอง
   assert.deepEqual(peeAfter(4), []); // เลยไปถึง B รอบใหม่
 });
+// สเปโตอยู่ในมือคนเก็บ: กองมี 2♥ → A ทิ้ง 2♠ → ผ่านไป wait คน → คนถัดไปมี 2♣
+function handSpetoAfter(wait) {
+  const s = startRound({ playerIds: P });
+  s.headId = 'X0'; s.discard = cs('H2'); s.events = [];
+  s.phase = 'ACTION'; s.currentSeat = 0; s.turnNo = 1;
+  s.hands.A = cs('S2', 'S6'); discard(s, 'A', 'S2');
+  const junk = ['D8', 'CJ', 'S10', 'HK'];
+  for (let i = 0; i < wait; i++) {
+    const pid = P[(1 + i) % 4];
+    s.hands[pid] = cs(junk[i], 'S7'); drawStock(s, pid); discard(s, pid, junk[i]);
+  }
+  const taker = P[(1 + wait) % 4];
+  s.hands[taker] = cs('C2', 'H5', 'SK');
+  pickDiscard(s, taker, 0, { meldCardIds: ['S2', 'C2'] });
+  return s.events.filter((e) => e.type === 'PEE').map((e) => e.by);
+}
+test('ปี้สเปโตจากมือคนเก็บ: มีอายุ 1 รอบเหมือนปี้อื่น', () => {
+  for (const wait of [0, 1, 2]) assert.deepEqual(handSpetoAfter(wait), ['A'], `ผ่านไป ${wait} คน`);
+  assert.deepEqual(handSpetoAfter(3), []);
+  assert.deepEqual(handSpetoAfter(4), []);
+});
+test('ปี้สเปโต: เก็บใบลึกกว่า แล้วเอาใบที่ติดมือมาเกิดกับสเปโตในตาเดียวกัน → ยังปี้', () => {
+  const s = startRound({ playerIds: P });
+  s.headId = 'X0'; s.discard = cs('S9', 'H2'); s.events = [];
+  s.phase = 'ACTION'; s.currentSeat = 1; s.turnNo = 1;
+  s.hands.B = cs('S2', 'S5');
+  discard(s, 'B', 'S2');
+  s.hands.C = cs('S10', 'SJ', 'C2', 'H5', 'D7');
+  pickDiscard(s, 'C', 0, { meldCardIds: ['S10', 'SJ'] });
+  meld(s, 'C', ['H2', 'S2', 'C2']);
+  assert.deepEqual(s.events.filter((e) => e.type === 'PEE').map((e) => [e.by, e.note]), [['B', 'ปี้ สเปโต (S2)']]);
+  assert.ok(isZeroSum(totals(s)));
+});
+
 // ขุดใบลึกกว่าไปเกิด แล้วใบที่ติดมือลงต่อในตาเดียวกัน
 function peeLater({ nextTurn = false, twoFromHand = false } = {}) {
   const s = startRound({ playerIds: P });
