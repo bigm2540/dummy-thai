@@ -871,8 +871,8 @@ test('knock type: น็อคมืด (เกิดครั้งแรกต
   assert.ok(isZeroSum(totals(s)));
 });
 
-// โง่: ใบที่คนก่อนหน้าเพิ่งทิ้งต้องอยู่ในชุดที่เกิดตอนหยิบเลย (เจ้าของเคาะ 2026-12-28)
-// A ทิ้ง last → B (ตา turnNo) ขุด H5 ที่อยู่ลึกกว่า ใบของ A จึงอยู่เหนือเป้าหมาย
+// โง่: หยิบใบที่คนก่อนหน้าเพิ่งทิ้งใบเดียวไปเกิด (เจ้าของเคาะ 2026-12-28)
+// กองมี H5 แล้ว A ทิ้ง last → B (ตา turnNo) เลือกหยิบใบบนสุด (top) หรือขุด H5 (dig)
 function digRound({ last = 'S9', hand, turnNo = 6, dark = false }) {
   const s = startRound({ playerIds: P });
   s.headId = 'X0';
@@ -888,6 +888,7 @@ function digRound({ last = 'S9', hand, turnNo = 6, dark = false }) {
   return s;
 }
 const dig = (s, ...ids) => pickDiscard(s, 'B', 1, { meldCardIds: ids });
+const top = (s, ...ids) => pickDiscard(s, 'B', s.discard.length - 1, { meldCardIds: ids });
 const assertFool = (s) => {
   assert.ok(s.events.some((e) => e.type === 'KNOCK_NGOH'));
   assert.equal(s.direction, -1);
@@ -900,11 +901,32 @@ const assertNormalKnock = (s) => {
   assert.ok(isZeroSum(totals(s)));
 };
 
-test('โง่: ขุดใบลึก แต่ใบที่เพิ่งทิ้งอยู่ในชุดที่เกิดตอนหยิบ', () => {
+test('โง่: หยิบใบที่เพิ่งทิ้งใบเดียว ลง 6-7-8 ปิดด้วยใบอื่น', () => {
+  const s = digRound({ last: 'H8', hand: ['H6', 'H7', 'SK'] });
+  top(s, 'H6', 'H7');
+  knock(s, 'B', 'SK', () => 0);
+  assertFool(s);
+});
+
+test('ไม่โง่: ขุดใบลึก ลง 5-6-7-8 แม้ใบที่เพิ่งทิ้งอยู่ในชุด', () => {
   const s = digRound({ last: 'H8', hand: ['H6', 'H7', 'SK'] });
   dig(s, 'H6', 'H7', 'H8');
   knock(s, 'B', 'SK', () => 0);
-  assertFool(s);
+  assertNormalKnock(s);
+});
+
+test('ไม่โง่: ขุดใบลึก ลง 5-6-7 โดยใบที่เพิ่งทิ้งคือ 6', () => {
+  const s = digRound({ last: 'H6', hand: ['H7', 'SK'] });
+  dig(s, 'H6', 'H7');
+  knock(s, 'B', 'SK', () => 0);
+  assertNormalKnock(s);
+});
+
+test('ไม่โง่: ขุดใบลึกได้ตอง ใบที่เพิ่งทิ้งอยู่ในตอง', () => {
+  const s = digRound({ last: 'S5', hand: ['D5', 'SK'] });
+  dig(s, 'D5', 'S5');
+  knock(s, 'B', 'SK', () => 0);
+  assertNormalKnock(s);
 });
 
 test('ไม่โง่: ใบที่เพิ่งทิ้งแค่ติดมือ แล้วใช้เป็นใบปิด', () => {

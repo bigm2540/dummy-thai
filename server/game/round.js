@@ -77,7 +77,7 @@ export function startRound({ playerIds, dealerSeat = 0, direction = 1, config = 
     meldSeq: 0,
     headMelded: false, // เกิดหัวได้ครั้งเดียวต่อรอบ
     discardInfo: {},   // { [cardId]: { by, turnNo } } — ใครทิ้ง/ตาไหน (สำหรับปี้/โง่) ไพ่หัวไม่นับ
-    foolPickup: null,  // { knocker, turnNo, fool } — เกิดด้วยใบที่เพิ่งถูกทิ้ง (ถ้าน็อคตานี้ = โง่)
+    foolPickup: null,  // { knocker, turnNo, fool } — หยิบใบที่เพิ่งถูกทิ้งใบเดียวไปเกิด (ถ้าน็อคตานี้ = โง่)
     drawnId: null,     // ใบที่เพิ่งจั่วในตานี้ (หมดเวลา = ระบบทิ้งใบนี้ก่อน)
     lastTurn: false,   // ตาสุดท้าย (กองจั่วหมด) — จั่วไม่ได้ เก็บกอง+น็อคเท่านั้น
     lastDrawerId: null, // คนจั่วใบสุดท้ายของกอง
@@ -150,9 +150,9 @@ export function pickDiscard(s, pid, targetIndex, plan = {}) {
   applyMeldBonuses(s, pid, cards);
   applyPee(s, pid, cards, fromHand);
 
-  // โง่: ใบที่คนก่อนหน้าเพิ่งทิ้งต้องอยู่ในชุดที่เกิดตอนหยิบเลย แล้วน็อคตานี้
-  // แค่ติดมือมา (ค่อยปิด ลงแยกชุด หรือฝาก) ไม่นับ
-  const top = cards.some((c) => c.id === topId) && s.discardInfo[topId];
+  // โง่: หยิบใบที่คนก่อนหน้าเพิ่งทิ้งใบเดียว (ใบบนสุด) ไปเกิดกับไพ่ในมือ แล้วน็อคตานี้
+  // ขุดตั้งแต่ใบที่ลึกกว่านั้น ไม่โง่ แม้ใบบนสุดจะอยู่ในชุดด้วย
+  const top = target.id === topId && s.discardInfo[topId];
   s.foolPickup = (top && top.turnNo === s.turnNo - 1 && top.by !== pid)
     ? { knocker: pid, turnNo: s.turnNo, fool: top.by }
     : null;
@@ -376,7 +376,7 @@ export function knock(s, pid, faceDownCardId, rng = Math.random) {
     forcedBig: !s.playerStates[id].hasMelded, // มืด = ไม่เกิดเลย → เสียมาก
   }));
 
-  // โง่: คนน็อคเกิดด้วยใบที่เพิ่งถูกทิ้งในตานี้ → คนทิ้งใบนั้นจ่ายแทนทั้งวง + วนทิศ
+  // โง่: ตานี้คนน็อคหยิบใบที่เพิ่งถูกทิ้งใบเดียวไปเกิด → คนทิ้งใบนั้นจ่ายแทนทั้งวง + วนทิศ
   const ngoh = s.foolPickup && s.foolPickup.knocker === pid && s.foolPickup.turnNo === s.turnNo;
   if (ngoh) {
     const isDark = knockType === 'dark' || knockType === 'darkColor';
