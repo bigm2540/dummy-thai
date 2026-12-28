@@ -117,22 +117,22 @@ ul,ol{list-style:none;padding:0}
 .land .melds{--cw:32px;padding:6px;gap:6px;flex-flow:row wrap;align-content:flex-start;column-gap:16px}.land .pile{--cw:36px;padding:5px 8px}
 .land .acts{flex-direction:column;justify-content:center;background:none;padding:6px;gap:6px;min-height:0}.land .acts .btn{flex:0 1 48px;min-height:38px;font-size:16px;white-space:normal;line-height:1.15}
 .land .dock{padding-top:2px;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center}.land .lead{grid-column:1/3}.land .hint{min-height:0}.land .sortb{min-height:32px}.land .chips{flex-direction:column;padding:4px 0 6px 12px;gap:5px}.land .chip{min-height:32px}
-.land .hand{--cw:46px;padding:14px 12px 6px;grid-column:2}.land .hand:nth-child(2){grid-column:1/3}
+.land .hand{--cw:46px;padding:14px 12px 6px;grid-column:1/3}.land .chips+.hand{grid-column:2}
 .land .own-nm{min-width:0}
 /* แท็บเล็ต / จอคอม */
-.table.wide{grid-template:"bar bar bar" 52px "left north right" auto "left pile right" minmax(0,1fr) "left mine right" auto "dock dock dock" auto "acts acts acts" auto/minmax(150px,19%) minmax(0,1fr) minmax(150px,19%)}
+.table.wide{grid-template:"bar bar bar" 52px "left north right" auto "left pile right" minmax(auto,1fr) "left mine right" auto "dock dock dock" auto "acts acts acts" auto/minmax(150px,19%) minmax(0,1fr) minmax(150px,19%)}
 .wide .bar{padding:0 16px 0 8px;font-size:16px;gap:14px}
 .zone{padding:12px;min-width:0;--cw:clamp(38px,min(3.4vw,6vh),50px);overflow:auto;scrollbar-width:thin;scrollbar-color:#B98A4E transparent}
 .left{grid-area:left}.right{grid-area:right}.north{grid-area:north;display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap}.mine-z{grid-area:mine;display:flex;justify-content:center;padding-block:8px}
 .left,.right{display:flex;flex-direction:column;justify-content:center;gap:12px}
-.wide .seat{grid-template-columns:auto minmax(0,1fr) auto;padding:9px 11px;column-gap:9px}.wide .seat .ava{display:grid;grid-row:1/3;width:36px;height:36px}.wide .seat .nm,.wide .seat .sc{grid-column:2}.north .seat{min-width:190px}.wide .seat.on .ava{background:var(--ink);color:#fff}
+.wide .seat{grid-template-columns:auto minmax(0,1fr) auto;padding:9px 11px;column-gap:9px}.wide .seat .ava{display:grid;grid-row:1/3;width:36px;height:36px}.wide .seat .nm,.wide .seat .sc{grid-column:2}.north .seat{min-width:190px}
 .zone .own{border:0;padding:0}.zone:not(.mine-z) .own-nm{display:none}.left .own,.right .own{flex-direction:column;align-items:center}.zone .own-nm{font-size:15px}
 .wide .pile{align-self:center;background:none;--cw:clamp(50px,min(5vw,9.5vh),76px);gap:20px;padding:10px 14px;border-radius:10px;grid-template-columns:auto minmax(0,auto);justify-content:center;grid-template-columns:auto minmax(0,1fr)}
 .wide .dock{display:grid;justify-items:center;padding-top:6px}.wide .lead{width:100%;max-width:900px}.wide .hint{font-size:18px;min-height:44px}.wide .chips{justify-content:center}
 .wide .hand{--cw:clamp(64px,min(6.6vw,11.5vh),100px);width:100%;padding:20px 24px 10px}
 .wide .acts{justify-content:center;padding:4px 16px 16px;min-height:72px}.wide .acts .btn{flex:0 1 210px;min-height:52px;font-size:18px}
 @media (max-width:1000px){.wide .left .seat .ava,.wide .right .seat .ava{display:none}.wide .left .seat .nm,.wide .right .seat .nm,.wide .left .seat .sc,.wide .right .seat .sc{grid-column:1/3}.wide .pile{--cw:clamp(50px,min(7vw,9.5vh),76px)}.zone{--cw:clamp(38px,min(5.4vw,6vh),50px)}.wide .hand{--cw:clamp(64px,min(9.6vw,11.5vh),100px)}}
-@media (min-width:1240px){.table.wide{grid-template:"bar bar bar log" 52px "left north right log" auto "left pile right log" minmax(0,1fr) "left mine right log" auto "dock dock dock log" auto "acts acts acts log" auto/minmax(150px,17%) minmax(0,1fr) minmax(150px,17%) 312px}}
+@media (min-width:1240px){.table.wide{grid-template:"bar bar bar log" 52px "left north right log" auto "left pile right log" minmax(auto,1fr) "left mine right log" auto "dock dock dock log" auto "acts acts acts log" auto/minmax(150px,17%) minmax(0,1fr) minmax(150px,17%) 312px}}
 .log{grid-area:log;border-radius:0;overflow:auto;padding:16px 16px 16px 34px}
 .tally{width:100%;border-collapse:collapse;margin-top:8px}.tally th,.tally td{border-bottom:1px solid var(--rule);height:44px;text-align:right;font-weight:600}.tally thead th{height:30px;font-size:14px;color:#6B4A32}.tally th:first-child{text-align:left}.tally tbody th{display:flex;align-items:center;gap:8px;font-weight:700}.tally td{font:700 18px Mali,sans-serif}
 .log h3,.sh h3{font-size:15px;margin:18px 0 4px}.evs li{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--rule);padding:8px 0;font-size:15px}.dl{display:grid;text-align:right;font-weight:700;white-space:nowrap}
@@ -168,7 +168,7 @@ dialog::backdrop{background:rgba(10,15,45,.66)}dialog[open]{animation:up .2s cub
 .top{grid-area:bar;min-width:0;display:flex;flex-direction:column}.top .bar{flex:1}
 .land .top .bar{min-height:40px}.wide .top .bar{min-height:52px}
 .table.land.cut{grid-template-rows:auto minmax(0,1fr) auto auto}
-.table.wide.cut{grid-template-rows:auto auto minmax(0,1fr) auto auto auto}
+.table.wide.cut{grid-template-rows:auto auto minmax(auto,1fr) auto auto auto}
 /* ข้อความเตือนที่ต้องลอยเหนือแผ่นที่เปิดอยู่: ล้างค่าเริ่มต้นของ popover ให้หน้าตาเหมือนเดิม */
 #toast[popover]{margin:0;border:0;right:auto;bottom:auto;height:max-content;overflow:visible}
 /* คนซ้าย/ขวา: ชื่อกับจำนวนไพ่อยู่กับที่ เลื่อนเฉพาะชุด (จัดกลางด้วย margin auto จะได้ไม่ล้นขึ้นบน) */

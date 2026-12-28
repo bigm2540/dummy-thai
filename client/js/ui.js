@@ -44,7 +44,7 @@ const tidy = (cards) => (isValidSet(cards) ? cards : cards.slice().sort(byRank))
 const P = (id) => view.players.find((p) => p.id === id) ?? view.finalSummary?.filter((x) => x.playerId === id).map((x) => ({ ...x, id }))[0];
 const nameOf = (id) => (id === view.you ? 'คุณ' : esc(P(id)?.name ?? 'ผู้เล่น'));
 // สีประจำที่นั่ง: เรา=0, คนถัดไปตามเลขที่นั่ง=1..3
-const tint = (id) => { const ids = view.players.map((p) => p.id); return `p${(ids.indexOf(id) - ids.indexOf(view.you) + 4) % 4}`; };
+const tint = (id) => { const ids = (view.finalSummary?.map((x) => x.playerId) ?? view.players.map((p) => p.id)); return `p${(ids.indexOf(id) - ids.indexOf(view.you) + 4) % 4}`; };
 // รูปตัวละครผูกกับสีที่นั่ง (style: .ava.p0-3) เราเป็นแมวส้มเสมอ เพื่อนเป็นหมูป่า กบ นกกระเต็น
 const ava = (id) => `<span class="ava ${tint(id)}${P(id)?.bot ? ' bot' : ''}"></span>`;
 // ---------- บอท ----------
@@ -286,17 +286,23 @@ function table() {
 }
 
 // ให้ไพ่ทุกใบเห็นเลขเสมอ: ซ้อนชิดขึ้นเมื่อไพ่เยอะ ถ้าชิดเกินไปแบ่งเป็น 2 แถว
-function fit() {
-  $$('[data-fit]').forEach((el) => {
-    const cards = [...el.children]; const n = cards.length; if (!n) return;
-    const isHand = el.dataset.fit === 'hand'; const cs = getComputedStyle(el); const W = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); const cw = cards[0].offsetWidth;
-    // จอเตี้ยแนวนอน: ซ้อนชิดขึ้นแทนขึ้นแถวสอง ปุ่มคำสั่งจะได้ไม่ล้น
-    const min = cw * (isHand ? (el.closest('.land') ? 0.42 : 0.5) : 0.56); const max = cw + (isHand ? 6 : 4);
-    let rows = 1; while (rows < 3 && Math.ceil(n / rows) > 1 && (W - cw) / (Math.ceil(n / rows) - 1) < min) rows++;
-    const per = Math.ceil(n / rows); const step = per > 1 ? Math.min(max, (W - cw) / (per - 1)) : max;
-    el.style.setProperty('--pull', `${step - cw}px`); el.classList.toggle('multi', rows > 1); el.classList.toggle('tight', step < cw * 0.95);
-    el.replaceChildren(...Array.from({ length: rows }, (_, k) => { const d = document.createElement('div'); d.className = 'rw'; d.append(...cards.slice(k * per, (k + 1) * per)); return d; }));
-  });
+const fit = () => { $$('[data-fit]').forEach(pack); roomy(); };
+function pack(el) {
+  const cards = [...el.querySelectorAll('.card')]; const n = cards.length; if (!n) return;
+  const isHand = el.dataset.fit === 'hand'; const cs = getComputedStyle(el); const W = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); const cw = cards[0].offsetWidth;
+  // จอเตี้ยแนวนอน: ซ้อนชิดขึ้นแทนขึ้นแถวสอง ปุ่มคำสั่งจะได้ไม่ล้น
+  const land = el.closest('.land'); const min = cw * (land ? 0.42 : isHand ? 0.5 : 0.56); const max = cw + (isHand ? 6 : 4);
+  let rows = 1; while (rows < 3 && Math.ceil(n / rows) > 1 && (W - cw) / (Math.ceil(n / rows) - 1) < min) rows++;
+  const per = Math.ceil(n / rows); const step = per > 1 ? Math.min(max, (W - cw) / (per - 1)) : max;
+  el.style.setProperty('--pull', `${step - cw}px`); el.classList.toggle('multi', rows > 1); el.classList.toggle('tight', step < cw * 0.95);
+  el.replaceChildren(...Array.from({ length: rows }, (_, k) => { const d = document.createElement('div'); d.className = 'rw'; d.append(...cards.slice(k * per, (k + 1) * per)); return d; }));
+}
+// กองทิ้งยาวจนกลางโต๊ะไม่พอ: ย่อไพ่ในกองทีละนิด ชุดที่ลงไว้จะได้ไม่ถูกบังหรือเหลือช่องดูนิดเดียว
+function roomy() {
+  const pile = $('.table .pile'); const disc = pile && $('.disc', pile); let cw = disc?.querySelector('.card')?.offsetWidth; if (!cw) return;
+  const wide = mode() === 'wide'; const z = $(wide ? '.mine-z' : '.melds'); const cut = () => z.scrollHeight > z.clientHeight + 1;
+  const full = () => (wide ? cut() || $('.table').scrollHeight > innerHeight + 1 : cut() && z.clientHeight < 60);
+  while (cw > (wide ? 38 : 28) && full()) { cw -= wide ? 4 : 2; pile.style.setProperty('--cw', `${cw}px`); pack(disc); }
 }
 
 // ---------- ไพ่บินจากที่เดิมไปที่ใหม่ ----------
