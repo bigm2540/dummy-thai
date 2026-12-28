@@ -4,6 +4,7 @@
 
 import * as rm from '../room/roomManager.js';
 import { BOT_LEVELS } from '../game/bot.js';
+import { emoteText, EMOTE_GAP_MS } from '../game/emotes.js';
 
 export const BOT_MIN_MS = 900;   // บอทคิดก้าวละ 0.9-1.8 วิ ให้คนดูทันว่าทำอะไร
 export const BOT_MAX_MS = 1800;
@@ -12,7 +13,8 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const humanOnline = (room) => room.players.some((p) => !p.bot && p.connected); // บอท connected ตลอด ไม่นับ
 const validBots = (v) => Array.isArray(v) && v.length < rm.MAX_PLAYERS && [...v].every((l) => BOT_LEVELS.includes(l));
 
-export function createGameServer(io) {
+export function createGameServer(io, { now = Date.now } = {}) {
+  const lastEmote = new WeakMap(); // ผู้เล่น -> เวลาที่ส่งอิโมจิล่าสุด (ผูกกับตัวคน ต่อใหม่ก็ยังนับต่อ)
   const rooms = new Map();        // code -> room
   const conns = new Map();        // code -> Map(playerId -> socketId)
   const graceTimers = new Map();  // `${code}:${pid}` -> Timeout
@@ -259,6 +261,19 @@ export function createGameServer(io) {
       rm.applyAction(r, socket.data.playerId, type, payload ?? {});
       reply(cb, true);
       broadcast(r.code);
+    });
+
+    // อิโมจิ/คำพูดด่วน: ไม่เก็บลงห้อง ไม่แตะสถานะเกม แค่กระจายรหัสให้ทั้งวง
+    on('emote:send', ({ id }, cb) => {
+      const r = room();
+      const p = r && rm.playerById(r, socket.data.playerId);
+      if (!p) throw new Error('ไม่พบห้อง');
+      if (!emoteText(id)) throw new Error('ไม่มีคำนี้');
+      const t = now();
+      if (t - (lastEmote.get(p) ?? -Infinity) < EMOTE_GAP_MS) throw new Error('ส่งถี่ไป รอแป๊บ');
+      lastEmote.set(p, t);
+      for (const sid of conns.get(r.code)?.values() ?? []) io.to(sid).emit('room:emote', { from: p.id, id });
+      reply(cb, true);
     });
 
     on('round:next', (_payload, cb) => {

@@ -236,3 +236,24 @@ dialog{padding:0;background:linear-gradient(#FFF8E6,#FBE7BE) padding-box,var(--w
 @media (max-width:340px){.score-b small{display:inline}.bar .dir{display:none}}
 .tally th,.tally td{white-space:nowrap}.tally tbody th{white-space:normal}.log .tally td{font-size:16px;padding-left:6px}
 @media (max-width:620px){.land .chip:not(.sp){display:none}.land .chips:not(:has(.sp)){display:none}}
+/* แซวกันในวง: ป้ายชื่อเราแตะได้ มีฟองคำพูดเล็กติดมุม */
+.emo-b{position:absolute;inset:0;z-index:4;width:100%;padding:0;border-radius:12px}
+.emo-b i{position:absolute;right:-7px;top:-9px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:15px;line-height:1;background:radial-gradient(circle at 50% 28%,#7B4A9A,#3A1D55 72%);box-shadow:0 0 0 2px var(--ol),inset 0 0 0 1.5px var(--gold)}
+.emo-b:disabled i{opacity:.45}
+.side .seat .emo-b i{right:calc(50% - 46px);top:-6px}
+.wide .side .seat .emo-b i{right:calc(50% - clamp(46px,7vh,66px));width:34px;height:34px;font-size:18px}
+.rs-foot .btn.emo-f{flex:0 0 58px;padding:0;font-size:22px}
+.emo-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.emo-says{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
+.emo-i,.emo-t{min-height:52px;border-radius:12px;background:#fff;color:var(--ink);box-shadow:0 0 0 2px #C9853F}
+.emo-i{font-size:30px;line-height:1}.emo-t{font-weight:700;font-size:16px;padding:4px 8px}
+.emo-i:active,.emo-t:active{background:var(--tur)}
+.emo-pop{position:fixed;z-index:28;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:46px;max-width:min(240px,70vw);padding:6px 12px;border-radius:16px 16px 16px 4px;background:#FFFBEF;color:var(--ink);text-align:center;box-shadow:0 0 0 2.5px var(--ol),0 0 0 5px var(--c,#FFC02E),0 0 0 7px var(--ol),0 8px 16px rgba(5,2,15,.45);animation:emo-in .26s cubic-bezier(.2,.9,.3,1.5)}
+.emo-pop b{font-size:16px;line-height:1.3;white-space:nowrap}.emo-pop.big b{font-size:34px;line-height:1.15}
+.emo-pop small{font-size:12px;font-weight:700;color:#6B4A32}.emo-pop small[hidden]{display:none}
+@keyframes emo-in{from{scale:.6}}
+@media (prefers-reduced-motion:reduce){.emo-pop{animation:none}}
+/* ปักไว้หน้าจอมือถือ */
+.link.pin{margin-top:-14px}.link.pin[hidden]{display:none}
+.steps{list-style:decimal;padding-left:22px;display:grid;gap:10px;margin-bottom:12px}
+@media (max-height:500px){.emo-grid{grid-template-columns:repeat(8,1fr);gap:6px}.emo-says{grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}.emo-i,.emo-t{min-height:44px}.emo-i{font-size:24px}.emo-t{font-size:14px}}

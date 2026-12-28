@@ -50,9 +50,9 @@ function emitsTo(io, sid, event) {
 }
 
 // สร้างห้องครบ 4 คน คืน { io, server, sockets, code }
-function setupRoom() {
+function setupRoom(opts) {
   const io = makeFakeIo();
-  const server = createGameServer(io);
+  const server = createGameServer(io, opts);
   const s1 = io._connect('sid1');
   const r = call(s1, 'room:create', { name: 'A' });
   const code = r.code;
@@ -259,4 +259,36 @@ test('ต่อใหม่แล้ว socket เก่าเพิ่งหล
   assert.equal(player.connected, false);
   assert.equal(graceTimers.size, 1);
   for (const t of graceTimers.values()) clearTimeout(t);
+});
+
+test('อิโมจิ: ส่งถึงทุกคนในห้องรวมตัวเอง ไม่แตะสถานะเกม', () => {
+  const { io, server, sockets, code } = setupRoom();
+  const before = io._emitted.get('sid2').filter((e) => e.event === 'room:update').length;
+  assert.deepEqual(call(sockets.s2, 'emote:send', { id: 'hurry' }), { ok: true });
+  const from = server.rooms.get(code).players[1].id;
+  for (const sid of ['sid1', 'sid2', 'sid3', 'sid4']) {
+    assert.deepEqual(emitsTo(io, sid, 'room:emote').map((e) => e.data), [{ from, id: 'hurry' }], sid);
+  }
+  assert.equal(emitsTo(io, 'sid2', 'room:update').length, before);
+});
+
+test('อิโมจิ: รับเฉพาะรหัสในรายการ ข้อความที่พิมพ์เองหรือของแปลกไม่ถูกส่งต่อ', () => {
+  const { io, sockets } = setupRoom();
+  for (const payload of [{ id: 'เร็วหน่อย' }, { id: '<img src=x>' }, { id: 'constructor' }, { id: 7 }, { text: 'hi' }, null]) {
+    assert.equal(call(sockets.s1, 'emote:send', payload).ok, false, JSON.stringify(payload));
+  }
+  assert.equal(emitsTo(io, 'sid2', 'room:emote').length, 0);
+  assert.equal(call(io._connect('sid9'), 'emote:send', { id: 'lol' }).ok, false); // ไม่ได้อยู่ห้องไหน
+});
+
+test('อิโมจิ: คนเดียวกันส่งถี่ไม่ได้ คนอื่นไม่โดนด้วย ครบเวลาแล้วส่งได้อีก', () => {
+  let t = 1000;
+  const { io, sockets } = setupRoom({ now: () => t });
+  assert.equal(call(sockets.s1, 'emote:send', { id: 'lol' }).ok, true);
+  t += 2499;
+  assert.equal(call(sockets.s1, 'emote:send', { id: 'cry' }).ok, false);
+  assert.equal(call(sockets.s2, 'emote:send', { id: 'cry' }).ok, true);
+  t += 1;
+  assert.equal(call(sockets.s1, 'emote:send', { id: 'cry' }).ok, true);
+  assert.deepEqual(emitsTo(io, 'sid3', 'room:emote').map((e) => e.data.id), ['lol', 'cry', 'cry']);
 });

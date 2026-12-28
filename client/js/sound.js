@@ -30,6 +30,7 @@ export function voices(ctx, out) {
     knock: (t) => { wood(t, 300, 0.75, 0.1); wood(t + 0.16, 300, 0.85, 0.12); [N.C5, N.G5, N.C6, N.E6].forEach((f, i) => ranad(t + 0.36 + i * 0.07, f, 0.3, 0.7)); },
     win: (t) => { [N.C5, N.D5, N.E5, N.G5, N.A5, N.C6].forEach((f, i) => ranad(t + i * 0.085, f, 0.28, 0.45)); [N.E5, N.G5, N.C6, N.E6].forEach((f) => ranad(t + 0.58, f, 0.2, 1.1)); },
     over: (t) => [N.G4, N.E4, N.C4].forEach((f, i) => ranad(t + i * 0.17, f, 0.3, 0.6)),
+    chat: (t) => { tone(t, N.A5, 0.22, 0.07, { to: N.C6 }); tone(t + 0.08, N.D6, 0.24, 0.1, { to: N.E6 }); },
     join: (t) => { ranad(t, N.C5, 0.26, 0.3); ranad(t + 0.09, N.E5, 0.26, 0.4); },
     no: (t) => { tone(t, 190, 0.3, 0.07, { type: 'triangle' }); tone(t + 0.1, 160, 0.3, 0.1, { type: 'triangle' }); },
     tick: (t) => wood(t, 760, 0.95, 0.1),

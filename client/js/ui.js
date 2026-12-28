@@ -6,10 +6,12 @@ import { goneState, hostNotice } from './peers.js';
 import { createSound } from './sound.js';
 import { cues, isTurn } from './cues.js';
 import { knockName, sign, flat, isFool, tierOf, isShut, heroText, whyRank } from './summary.js';
+import { createBubbles, emoteButtons, EMOTE_GAP_MS } from './chatter.js';
+import { createInstaller, INSTALL_HELP } from './install.js';
 
 let store = null; try { store = window.localStorage; } catch { /* ปิดคุกกี้: เล่นได้ แค่ไม่จำค่า */ }
 const Net = createNet(window.io(), store);
-const DEFAULT_PREFS = { assist: true, four: false, sound: true }; // ค่าเริ่มต้นตัวช่วยเล่น เปลี่ยนที่นี่ที่เดียว
+const DEFAULT_PREFS = { assist: true, four: false, sound: true, emotes: true }; // ค่าเริ่มต้นตัวช่วยเล่น เปลี่ยนที่นี่ที่เดียว
 const $ = (s, r = document) => r.querySelector(s); const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const app = $('#app'); const sheet = $('#sheet');
 const baht = (n) => `${sign(n)}฿`;
@@ -101,6 +103,26 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.className = '
 
 // ปุ่มลำโพง: อยู่มุมขวาบนทุกหน้า กดครั้งเดียวเปิด/ปิด
 const sndBtn = () => `<button type="button" class="ib snd" data-do="sound" data-k="snd" role="switch" aria-checked="${prefs.sound}" aria-label="เสียงประกอบ">${ico(prefs.sound ? 'snd' : 'mute')}</button>`;
+// ---------- แซวกันในวง ----------
+const bubbles = createBubbles(); let quietUntil = 0;
+const emoBtn = (cls) => `<button type="button" class="${cls}" data-do="emotes" data-k="emo" aria-label="ส่งอิโมจิหรือคำพูดให้วง"><i aria-hidden="true">💬</i></button>`;
+// หน้าสรุปเลื่อนได้: แถวที่หลุดจอหรืออยู่ใต้แถบปุ่ม ไม่ใช้เป็นที่เกาะ
+function inSight(el) {
+  const r = el?.getBoundingClientRect(); if (!r) return null;
+  const foot = $('.rs-foot')?.getBoundingClientRect(); const under = foot && r.left < foot.right && r.right > foot.left && r.bottom > foot.top;
+  return r.top < 0 || r.bottom > innerHeight || under ? null : r;
+}
+function onEmote({ from, id }) {
+  if (!view || document.hidden || (from !== view.you && !prefs.emotes)) return;
+  const p = P(from); if (!p) return;
+  const at = `.table .seat[data-pid="${from}"] .nm, .rs details[data-p="${from}"] .who .nm`;
+  bubbles.show(from, id, { name: from === view.you ? 'คุณ' : p.name, color: tint(from), anchor: () => inSight($(at)) });
+  sfx('chat');
+}
+// ---------- ปักไว้หน้าจอมือถือ ----------
+const installer = createInstaller(window, () => syncInstall());
+function syncInstall() { const b = $('[data-do=install]'); if (b) b.hidden = ['done', 'none'].includes(installer.way()); }
+
 // ---------- ล็อบบี้ ----------
 function lobby() {
   screen = 'lobby'; const f = form;
@@ -115,8 +137,9 @@ function lobby() {
       <p class="note" id="turn-note"></p></fieldset><p class="note tipbot">${ico('bot')}<span>เพื่อนไม่ครบก็เติมบอทได้ในห้องรอ</span></p><button class="btn go" type="submit">เปิดห้อง</button>`
     : `<label class="fld"><span>รหัสห้อง 4 ตัว</span><input id="code" class="code-in" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(f.code)}" placeholder="K7QF"></label><button class="btn go" type="submit">เข้าห้อง</button>`}
     <button type="button" class="link" data-do="rules">อ่านกติกาก่อนเล่น</button>
+    <button type="button" class="link pin" data-do="install" hidden>📲 ปักไว้หน้าจอมือถือเหมือนแอป</button>
   </form></main>`;
-  rateNote(); turnNote();
+  rateNote(); turnNote(); syncInstall();
 }
 const BOT_TRIO = ['ป้าแต๋ว', 'ลุงชัย', 'เจ๊เกียว'];
 function botForm() {
@@ -178,7 +201,7 @@ function seat(id) {
   const n = id === view.you ? r.yourHand.length : r.handCounts[id];
   const sum = liveTotal(id); // แต้มสะสมสด ตัวเดียวกับคานบนและกระดาษจดแต้ม
   return `<div class="seat ${tint(id)}${on ? ' on' : ''}${p.connected ? '' : ' off'}" data-pid="${id}">${ava(id)}${on && clock ? '<span class="tl" aria-hidden="true"><b data-clk></b></span>' : ''}${p.connected ? '' : '<span class="gone-tag">หลุด</span>'}
-    <span class="nm">${p.bot ? ico('bot', 'bi') : ''}<span>${id === view.you ? 'คุณ' : nameOf(id)}</span></span><span class="sc"><span class="pt">${sign(sum)}</span>${money() ? `<span class="bt">${baht(sum * view.moneyRate)}</span>` : ''}${p.bot ? pips(p.bot) : ''}</span><span class="cnt" aria-label="เหลือ ${n} ใบ"><i class="back"></i>${n}</span>${on && clock ? '<i class="drain"></i>' : ''}</div>`;
+    <span class="nm">${p.bot ? ico('bot', 'bi') : ''}<span>${id === view.you ? 'คุณ' : nameOf(id)}</span></span><span class="sc"><span class="pt">${sign(sum)}</span>${money() ? `<span class="bt">${baht(sum * view.moneyRate)}</span>` : ''}${p.bot ? pips(p.bot) : ''}</span><span class="cnt" aria-label="เหลือ ${n} ใบ"><i class="back"></i>${n}</span>${on && clock ? '<i class="drain"></i>' : ''}${id === view.you ? emoBtn('emo-b') : ''}</div>`;
 }
 function meld(m, can) { // can = แตะเพื่อฝากได้ (เปิดตัวช่วย: เฉพาะชุดที่ฝากได้จริง, ปิด: ทุกชุด)
   const cards = isValidSet(meldCards(m)) ? m.cards : m.cards.slice().sort((a, b) => byRank(a.card, b.card));
@@ -417,7 +440,7 @@ function summary() {
   app.innerHTML = `<main class="rs mat${again ? '' : ' new'}">${sndBtn()}${heroHtml(s, last)}
     <section class="paper rs-board" aria-label="แต้มรอบนี้"><div class="rs-cap"><h2>แต้มรอบนี้</h2><button type="button" class="link" data-do="openall" data-k="openall">กางทั้งหมด</button></div>
     <ol>${s.rows.slice().sort((a, b) => b.roundScore - a.roundScore).map((x) => rowHtml(x, s, last, open)).join('')}</ol>${why ? `<p class="note">${why}</p>` : ''}</section>
-    <footer class="rs-foot">${host ? `<button class="btn go" data-do="next">แจกรอบต่อไป</button><button class="btn" data-do="end">จบแมตช์${money() ? ' คิดเงิน' : ''}</button>` : '<p class="waitline">รอเจ้าของห้องแจกรอบต่อไป</p>'}</footer></main>`;
+    <footer class="rs-foot">${host ? `<button class="btn go" data-do="next">แจกรอบต่อไป</button><button class="btn" data-do="end">จบแมตช์${money() ? ' คิดเงิน' : ''}</button>` : '<p class="waitline">รอเจ้าของห้องแจกรอบต่อไป</p>'}${emoBtn('btn emo-f')}</footer></main>`;
   openLabel(); scrollTo(0, at[0]); $('.rs-board').scrollTop = at[1];
 }
 function match() {
@@ -450,7 +473,7 @@ const sw = (k, t, d) => `<label class="sw"><span><b>${t}</b><small>${d}</small><
 function menuSheet() {
   const host = view.you === view.hostId; const bots = view.players.filter((p) => p.bot);
   const lvs = bots.length ? `<section class="botset"><h3>ระดับบอท</h3><ul>${bots.map((p) => `<li>${ava(p.id)}<span class="nm">${esc(p.name)}</span>${host ? lvPick(p.id, p.name, p.bot) : `<span class="st">${LV[p.bot][0]} ${pips(p.bot)}</span>`}</li>`).join('')}</ul><p class="note">${host ? 'เปลี่ยนกลางเกมได้ มีผลตั้งแต่ตาถัดไปของบอท' : 'เจ้าของห้องเป็นคนปรับระดับ'}</p></section>` : '';
-  openSheet(`ห้อง ${view.code}`, `${lvs}${sw('assist', 'ตัวช่วยเล่น', 'บอกใบที่เกิดได้ ชุดในมือ และเตือนก่อนทิ้งดัมมี่')}${sw('sound', 'เสียงประกอบ', 'เสียงไพ่ เสียงเตือนตาคุณ และนับถอยหลัง')}${sw('four', 'ไพ่ 4 สี', 'แยกสีทุกดอก มองง่ายขึ้นบนจอเล็ก')}<div class="stack"><button class="btn" data-do="rules">กติกาย่อ</button>${host ? `<button class="btn risk" data-do="askend">จบแมตช์${money() ? ' คิดเงินเลย' : ''}</button>` : ''}</div>`);
+  openSheet(`ห้อง ${view.code}`, `${lvs}${sw('assist', 'ตัวช่วยเล่น', 'บอกใบที่เกิดได้ ชุดในมือ และเตือนก่อนทิ้งดัมมี่')}${sw('sound', 'เสียงประกอบ', 'เสียงไพ่ เสียงเตือนตาคุณ และนับถอยหลัง')}${sw('emotes', 'อิโมจิจากเพื่อน', 'ปิดแล้วจะไม่เห็นที่เพื่อนแซว')}${sw('four', 'ไพ่ 4 สี', 'แยกสีทุกดอก มองง่ายขึ้นบนจอเล็ก')}<div class="stack"><button class="btn" data-do="rules">กติกาย่อ</button>${host ? `<button class="btn risk" data-do="askend">จบแมตช์${money() ? ' คิดเงินเลย' : ''}</button>` : ''}</div>`);
 }
 sheet.addEventListener('change', (e) => { const k = e.target.dataset.pref; if (!k) return; setPref(k, e.target.checked); });
 function setPref(k, on) {
@@ -459,6 +482,7 @@ function setPref(k, on) {
   if (k === 'assist') { sel = new Set(); toast(on ? 'เปิดตัวช่วยแล้ว' : 'ปิดตัวช่วยแล้ว เลือกไพ่เองทั้งหมด'); }
   if (k === 'sound') { toast(on ? 'เปิดเสียงแล้ว' : 'ปิดเสียงแล้ว'); if (on) setTimeout(() => sfx('turn'), 60);
     $$('[data-do=sound]').forEach((b) => { b.setAttribute('aria-checked', on); b.innerHTML = ico(on ? 'snd' : 'mute'); }); return; } // แก้เฉพาะปุ่ม ไม่วาดทั้งหน้าใหม่
+  if (k === 'emotes') { bubbles.clear(); toast(on ? 'เปิดอิโมจิเพื่อนแล้ว' : 'ปิดอิโมจิเพื่อนแล้ว'); return; }
   draw();
 }
 
@@ -482,6 +506,12 @@ const DO = {
   lvl: async (t) => { const { who, lv } = t.dataset; if (!await send('bot:level', { id: who, level: lv })) return; $$(`#sheet [data-do=lvl][data-who="${who}"]`).forEach((b) => b.setAttribute('aria-pressed', b.dataset.lv === lv)); sfx('tap'); },
   flvl: (t) => { form.bots[+t.dataset.who] = t.dataset.lv; $$(`[data-do=flvl][data-who="${t.dataset.who}"]`).forEach((b) => b.setAttribute('aria-pressed', b === t)); sfx('tap'); },
   leave: async () => { if (await send('room:leave')) toLobby(); },
+  emotes: () => openSheet('ส่งให้วง', `${emoteButtons()}${prefs.emotes ? '' : '<p class="note">ตอนนี้ปิดอิโมจิจากเพื่อนอยู่ เปิดได้ในเมนู</p>'}`, 'emo'),
+  emote: async (t) => {
+    closeSheet(); const now = performance.now(); if (now < quietUntil) { toast('ส่งถี่ไป รอแป๊บ'); return; }
+    quietUntil = now + EMOTE_GAP_MS; if (!await send('emote:send', { id: t.dataset.emo })) quietUntil = 0;
+  },
+  install: () => { const way = installer.way(); if (way === 'prompt') installer.prompt(); else openSheet('ปักไว้หน้าจอมือถือ', INSTALL_HELP[way]); },
   openall: () => { const on = !allOpen(); $$('.rs details').forEach((d) => { d.open = on; }); },
   gonewait: () => { closeSheet(); send('peer:resolve', { decision: 'wait' }); },
   goneend: () => { closeSheet(); send('peer:resolve', { decision: 'end' }); },
@@ -547,8 +577,8 @@ addEventListener('blur', dropGhost); document.addEventListener('visibilitychange
 
 // ---------- วาด ----------
 function reset() { sel = new Set(); seen = 0; sort = 'set'; order = []; snap.counts = snap.turn = null; reveal = null; clearTimeout(revealTimer); flashQ.length = 0; closeSheet(); }
-function toLobby() { Net.session.clear(); view = null; asked = new Set(); reset(); lobby(); lockNet(); }
-function draw() { render(); if (drag.ghost && screen !== 'table') dropGhost(); lockNet(); paintClock(); }
+function toLobby() { Net.session.clear(); view = null; asked = new Set(); reset(); bubbles.clear(); lobby(); lockNet(); }
+function draw() { render(); if (drag.ghost && screen !== 'table') dropGhost(); lockNet(); paintClock(); bubbles.place(); }
 function render() {
   if (!view) return lobby();
   if (view.status === 'WAITING') return waiting();
@@ -606,7 +636,7 @@ function autoNews(prev, v) { // บอกทั้งวงว่าใครห
   if (me) { sfx('timeout'); sel = new Set(); }
 }
 // ---------- เน็ตเราหลุด ----------
-const NEEDS_NET = ['draw', 'pass', 'pick', 'meld', 'layoff', 'discard', 'knock', 'speto', 'start', 'next', 'end', 'again', 'leave', 'endnow', 'gonewait', 'goneend', 'addbot', 'delbot', 'fillbots', 'lvl'];
+const NEEDS_NET = ['draw', 'pass', 'pick', 'meld', 'layoff', 'discard', 'knock', 'speto', 'start', 'next', 'end', 'again', 'leave', 'endnow', 'gonewait', 'goneend', 'addbot', 'delbot', 'fillbots', 'lvl', 'emotes', 'emote'];
 function lockNet() {
   $('#net').hidden = !offline || screen === 'table'; // บนโต๊ะใช้แถบใต้แถบบนแทน
   if (offline) $$(NEEDS_NET.map((d) => `[data-do="${d}"]`).join()).forEach((b) => { b.disabled = true; });
@@ -627,6 +657,7 @@ async function onConnect() {
   setOffline(false);
 }
 Net.on('connect', onConnect);
+Net.on('room:emote', onEmote);
 Net.on('disconnect', () => setOffline(true));
 Net.on('connect_error', () => setOffline(true));
 
