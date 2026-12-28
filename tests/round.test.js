@@ -783,7 +783,28 @@ test('ตาสุดท้าย: เก็บกองแล้วทิ้ง
   assert.ok(isZeroSum(totals(s)));
 });
 
-test('คนเริ่มรอบถัดไป = คนน็อค/คนชนะรอบ ไม่ขึ้นกับทิศเล่น', () => {
+test('กองหมด: คนจั่วใบสุดท้ายเริ่มรอบถัดไป · มีคนน็อคในตาสุดท้าย คนน็อคเริ่ม', () => {
+  const lastDraw = () => {
+    const s = startRound({ playerIds: P });
+    s.headId = 'X0'; s.phase = 'DRAW'; s.currentSeat = 0; s.turnNo = 9;
+    s.stock = cs('D9');
+    s.hands.A = cs('H2', 'S9');
+    s.hands.B = cs('H9', 'C9', 'SK'); s.playerStates.B = { hasMelded: true, firstMeldTurn: 1 };
+    s.melds = [{ id: 'm1', type: 'RUN', ownerId: 'B', cards: cs('D5', 'D6', 'D7').map((x) => ({ card: x, placedBy: 'B' })) }];
+    drawStock(s, 'A'); discard(s, 'A', 'S9');
+    return s;
+  };
+  const passed = lastDraw();
+  passTurn(passed, 'B', () => 0);
+  assert.equal(passed.winnerId, 'B');          // คนชนะรอบไม่ใช่คนจั่วใบสุดท้าย
+  assert.equal(nextDealerSeat(passed), 0);
+  const knocked = lastDraw();
+  pickDiscard(knocked, 'B', knocked.discard.length - 1, { meldCardIds: ['H9', 'C9'] });
+  knock(knocked, 'B', 'SK', () => 0);
+  assert.equal(nextDealerSeat(knocked), 1);
+});
+
+test('คนเริ่มรอบถัดไป = คนน็อค ไม่ขึ้นกับทิศเล่น', () => {
   const s = startRound({ playerIds: P, dealerSeat: 0 });
   for (const direction of [1, -1]) {
     P.forEach((id, seat) => assert.equal(nextDealerSeat({ ...s, direction, winnerId: id }), seat));

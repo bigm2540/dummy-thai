@@ -80,6 +80,8 @@ export function startRound({ playerIds, dealerSeat = 0, direction = 1, config = 
     foolPickup: null,  // { knocker, turnNo, fool } — เกิดด้วยใบที่เพิ่งถูกทิ้ง (ถ้าน็อคตานี้ = โง่)
     drawnId: null,     // ใบที่เพิ่งจั่วในตานี้ (หมดเวลา = ระบบทิ้งใบนี้ก่อน)
     lastTurn: false,   // ตาสุดท้าย (กองจั่วหมด) — จั่วไม่ได้ เก็บกอง+น็อคเท่านั้น
+    lastDrawerId: null, // คนจั่วใบสุดท้ายของกอง
+    starterId: null,   // คนเริ่มรอบถัดไป เมื่อไม่ใช่คนชนะ (กองหมด)
     hands,
     playerStates,
     status: 'PLAYING',
@@ -99,6 +101,7 @@ export function drawStock(s, pid) {
   }
   const card = s.stock.shift();
   s.hands[pid].push(card);
+  if (s.stock.length === 0) s.lastDrawerId = pid;
   s.drawnId = card.id;
   s.phase = 'ACTION';
   return s;
@@ -414,6 +417,7 @@ function endRoundStockOut(s, rng = Math.random) {
   })), rng); // เท่ากัน → สุ่ม
   const winner = ranked[0].id;
   s.winnerId = winner;
+  s.starterId = s.lastDrawerId;
   const losers = ranked.slice(1);
   const deltas = score.placementNormal(winner, losers, 'normal', s.config, rng);
   addEvent(s, objToDeltas(deltas), 'STOCK_OUT', winner, 'กองจั่วหมด แต้มสูงสุดชนะ', score.lossTiersOf(deltas, 'normal', s.config));
@@ -458,7 +462,7 @@ export function allowedActions(s, pid) {
   return acts;
 }
 
-// คนเริ่มรอบถัดไป = คนน็อค (กองหมดไม่มีคนน็อค = คนชนะรอบนั้น)
+// คนเริ่มรอบถัดไป = คนน็อค · กองหมดไม่มีคนน็อค = คนจั่วใบสุดท้าย
 export function nextDealerSeat(s) {
-  return s.playerIds.indexOf(s.winnerId);
+  return s.playerIds.indexOf(s.starterId ?? s.winnerId);
 }

@@ -184,23 +184,27 @@ test('startNextRound: คนน็อครอบก่อนเริ่มก�
   }
 });
 
-test('startNextRound: กองหมดให้คนชนะรอบเริ่ม (+ ส่งทิศต่อ) + สะสมคะแนนข้ามรอบ', () => {
+test('startNextRound: กองหมดให้คนจั่วใบสุดท้ายเริ่ม แม้ไม่ใช่คนชนะรอบ', () => {
   const room = makeFullRoom();
   startGame(room, { rng: () => 0 });
   // จบรอบแรกแบบกองหมด (เร็วๆ)
   const r = room.round;
-  r.phase = 'DRAW'; r.currentSeat = 0; r.stock = []; r.lastTurn = true;
+  r.phase = 'DRAW'; r.currentSeat = 0; r.stock = [{ id: 'S6', suit: 'S', rank: '6' }];
   ['p1', 'p2', 'p3', 'p4'].forEach((id) => {
     r.hands[id] = [{ id: 'S5', suit: 'S', rank: '5' }];
-    r.playerStates[id] = { hasMelded: true, firstMeldTurn: 1, hasPlayed: true, shownSpeto: false };
+    r.playerStates[id] = { hasMelded: id === 'p3', firstMeldTurn: 1, hasPlayed: true, shownSpeto: false };
   });
-  applyAction(room, 'p1', 'PASS');
+  r.headId = 'X0';
+  r.melds = [{ id: 'm1', type: 'SET', ownerId: 'p3', cards: ['S7', 'H7', 'D7'].map((id) => ({ card: { id, suit: id[0], rank: id.slice(1) }, placedBy: 'p3' })) }];
+  applyAction(room, 'p1', 'DRAW_STOCK');       // p1 จั่วใบสุดท้าย กองหมด
+  applyAction(room, 'p1', 'DISCARD', { cardId: 'S6' });
+  applyAction(room, 'p2', 'PASS');             // ไม่มีใครน็อค จบรอบ
   assert.ok(room.awaitingNextRound);
-  const seat = r.playerIds.indexOf(r.winnerId);
-  assert.equal(room.dealerSeat, seat);
+  assert.equal(r.winnerId, 'p3');              // คนชนะกับคนจั่วใบสุดท้ายเป็นคนละคน
+  assert.equal(room.dealerSeat, 0);
   startNextRound(room, { rng: () => 0 });
-  assert.equal(room.round.dealerSeat, seat);
-  assert.equal(room.round.currentSeat, seat);
+  assert.equal(room.round.dealerSeat, 0);
+  assert.equal(room.round.currentSeat, 0);
   assert.ok(!room.awaitingNextRound);
 });
 

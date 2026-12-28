@@ -270,7 +270,7 @@ export function startGame(room, { deck, rng = Math.random } = {}) {
   return room;
 }
 
-// host เริ่มรอบใหม่หลังจบรอบ — คนชนะรอบก่อนเริ่ม + ส่งทิศต่อ
+// host เริ่มรอบใหม่หลังจบรอบ — คนเริ่มตาม nextDealerSeat + ส่งทิศต่อ
 export function startNextRound(room, { deck } = {}) {
   if (room.status !== 'PLAYING' || !room.awaitingNextRound) {
     throw new Error('ยังไม่ถึงเวลาเริ่มรอบใหม่');
