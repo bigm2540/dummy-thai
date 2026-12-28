@@ -849,3 +849,93 @@ test('knock type: น็อคมืด (เกิดครั้งแรกต
   assert.match(ev.note, /darkColor/);         // มืด + สี → มืดสี
   assert.ok(isZeroSum(totals(s)));
 });
+
+// โง่: ใบที่คนก่อนหน้าเพิ่งทิ้งต้องอยู่ในชุดที่เกิดตอนหยิบเลย (เจ้าของเคาะ 2026-12-28)
+// A ทิ้ง last → B (ตา turnNo) ขุด H5 ที่อยู่ลึกกว่า ใบของ A จึงอยู่เหนือเป้าหมาย
+function digRound({ last = 'S9', hand, turnNo = 6, dark = false }) {
+  const s = startRound({ playerIds: P });
+  s.headId = 'X0';
+  s.discard = cs('X0', 'H5');
+  s.discardInfo = { H5: { by: 'C', turnNo: 1 } };
+  s.melds = [{ id: 't0', type: 'SET', ownerId: 'D', cards: cs('H9', 'D9', 'C9').map((x) => ({ card: x, placedBy: 'D' })) }];
+  for (const id of ['A', 'C', 'D']) { s.hands[id] = cs('S2'); s.playerStates[id] = { hasMelded: true, firstMeldTurn: 1 }; }
+  s.playerStates.B = { hasMelded: !dark, firstMeldTurn: dark ? null : 1 };
+  s.phase = 'ACTION'; s.currentSeat = 0; s.turnNo = turnNo - 1;
+  s.hands.A = cs(last, 'S3'); discard(s, 'A', last);
+  s.events = []; // ตัดโทษตอนทิ้งออก ดูเฉพาะผลน็อค
+  s.hands.B = cs(...hand);
+  return s;
+}
+const dig = (s, ...ids) => pickDiscard(s, 'B', 1, { meldCardIds: ids });
+const assertFool = (s) => {
+  assert.ok(s.events.some((e) => e.type === 'KNOCK_NGOH'));
+  assert.equal(s.direction, -1);
+  assert.ok(isZeroSum(totals(s)));
+};
+const assertNormalKnock = (s) => {
+  assert.ok(s.events.some((e) => e.type === 'KNOCK'));
+  assert.ok(!s.events.some((e) => e.type === 'KNOCK_NGOH'));
+  assert.equal(s.direction, 1);
+  assert.ok(isZeroSum(totals(s)));
+};
+
+test('โง่: ขุดใบลึก แต่ใบที่เพิ่งทิ้งอยู่ในชุดที่เกิดตอนหยิบ', () => {
+  const s = digRound({ last: 'H8', hand: ['H6', 'H7', 'SK'] });
+  dig(s, 'H6', 'H7', 'H8');
+  knock(s, 'B', 'SK', () => 0);
+  assertFool(s);
+});
+
+test('ไม่โง่: ใบที่เพิ่งทิ้งแค่ติดมือ แล้วใช้เป็นใบปิด', () => {
+  const s = digRound({ hand: ['H6', 'H7'] });
+  dig(s, 'H6', 'H7');
+  knock(s, 'B', 'S9', () => 0);
+  assertNormalKnock(s);
+});
+
+test('ไม่โง่: ใบที่ติดมือลงแยกเป็นอีกชุด', () => {
+  const s = digRound({ hand: ['H6', 'H7', 'S7', 'S8', 'SK'] });
+  dig(s, 'H6', 'H7');
+  meld(s, 'B', ['S7', 'S8', 'S9']);
+  knock(s, 'B', 'SK', () => 0);
+  assertNormalKnock(s);
+});
+
+test('ไม่โง่: ใบที่ติดมือฝากเข้าชุดคนอื่น', () => {
+  const s = digRound({ last: 'S9', hand: ['H6', 'H7', 'SK'] });
+  dig(s, 'H6', 'H7');
+  layoff(s, 'B', 'S9', 't0');
+  knock(s, 'B', 'SK', () => 0);
+  assertNormalKnock(s);
+});
+
+test('ไม่โง่: ลง 5-6-7 ก่อน แล้วฝากใบที่ติดมือต่อชุดตัวเอง', () => {
+  const s = digRound({ last: 'H8', hand: ['H6', 'H7', 'SK'] });
+  dig(s, 'H6', 'H7');
+  layoff(s, 'B', 'H8', s.melds.at(-1).id);
+  knock(s, 'B', 'SK', () => 0);
+  assertNormalKnock(s);
+});
+
+test('ไม่โง่: น็อคมืดต้นรอบ ใบที่เพิ่งทิ้งเป็นใบปิด → น็อคมืดปกติ ไม่ใช่โง่มืดจนชนมืด', () => {
+  const s = digRound({ hand: ['H6', 'H7'], turnNo: 3, dark: true });
+  dig(s, 'H6', 'H7');
+  knock(s, 'B', 'S9', () => 0);
+  assertNormalKnock(s);
+  assert.equal(s.events.find((e) => e.type === 'KNOCK').note, 'น็อค (darkColor)');
+});
+
+test('ไม่โง่: เกิดด้วยใบของคนก่อนๆ ใบที่คนก่อนหน้าทิ้งแค่ติดมือ → ไม่มีใครโง่', () => {
+  const s = startRound({ playerIds: P });
+  s.headId = 'X0';
+  s.discard = cs('X0', 'S9', 'SK'); // A ทิ้ง S9 (ตา 5) · B ทิ้ง SK (ตา 6) · C ตา 7
+  s.discardInfo = { S9: { by: 'A', turnNo: 5 }, SK: { by: 'B', turnNo: 6 } };
+  s.phase = 'DRAW'; s.currentSeat = 2; s.turnNo = 7;
+  s.melds = [{ id: 't0', type: 'RUN', ownerId: 'C', cards: cs('D5', 'D6', 'D7').map((x) => ({ card: x, placedBy: 'C' })) }];
+  for (const id of ['A', 'B', 'D']) { s.hands[id] = cs('S2'); s.playerStates[id] = { hasMelded: true, firstMeldTurn: 1 }; }
+  s.playerStates.C = { hasMelded: true, firstMeldTurn: 1 };
+  s.hands.C = cs('H9', 'D9');
+  pickDiscard(s, 'C', 1, { meldCardIds: ['H9', 'D9'] });
+  knock(s, 'C', 'SK', () => 0);
+  assertNormalKnock(s);
+});

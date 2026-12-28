@@ -77,7 +77,7 @@ export function startRound({ playerIds, dealerSeat = 0, direction = 1, config = 
     meldSeq: 0,
     headMelded: false, // เกิดหัวได้ครั้งเดียวต่อรอบ
     discardInfo: {},   // { [cardId]: { by, turnNo } } — ใครทิ้ง/ตาไหน (สำหรับปี้/โง่) ไพ่หัวไม่นับ
-    foolPickup: null,  // { knocker, turnNo, fool } — มีคนเก็บกองทิ้งสดตาที่แล้ว (ถ้าน็อคตานี้ = โง่)
+    foolPickup: null,  // { knocker, turnNo, fool } — เกิดด้วยใบที่เพิ่งถูกทิ้ง (ถ้าน็อคตานี้ = โง่)
     drawnId: null,     // ใบที่เพิ่งจั่วในตานี้ (หมดเวลา = ระบบทิ้งใบนี้ก่อน)
     lastTurn: false,   // ตาสุดท้าย (กองจั่วหมด) — จั่วไม่ได้ เก็บกอง+น็อคเท่านั้น
     hands,
@@ -121,7 +121,7 @@ export function pickDiscard(s, pid, targetIndex, plan = {}) {
   requirePhase(s, 'DRAW');
   if (!plan.meldCardIds) throw new Error('เก็บจากกองต้องเอาใบนั้นมาเกิดก่อน แล้วค่อยฝากใบที่ติดมา');
   s.playerStates[pid].hasPlayed = true; // เริ่มเล่นตาตัวเอง → หมดสิทธิ์โชว์สเปโต
-  const topId = s.discard[s.discard.length - 1]?.id; // ใบบนสุด (ทิ้งสดตาที่แล้ว) — ใช้ตัดสินโง่
+  const topId = s.discard[s.discard.length - 1]?.id; // ใบบนสุด (ใบที่ทิ้งล่าสุด) — ใช้ตัดสินโง่
   const { target, picked, remaining } = digDiscard(s.discard, targetIndex);
 
   // ไพ่ที่จะเอามาเข้าชุดกับ target ได้ทั้งจาก "มือ" และ "ใบที่ขุดติดมา" (picked)
@@ -147,8 +147,9 @@ export function pickDiscard(s, pid, targetIndex, plan = {}) {
   applyMeldBonuses(s, pid, cards);
   applyPee(s, pid, cards, fromHand);
 
-  // บันทึก "เก็บกองทิ้งสด" — ใบบนสุดถูกทิ้งตาที่แล้ว → ถ้าน็อคตานี้ คนทิ้งใบนั้น = โง่
-  const top = topId && s.discardInfo[topId];
+  // โง่: ใบที่คนก่อนหน้าเพิ่งทิ้งต้องอยู่ในชุดที่เกิดตอนหยิบเลย แล้วน็อคตานี้
+  // แค่ติดมือมา (ค่อยปิด ลงแยกชุด หรือฝาก) ไม่นับ
+  const top = cards.some((c) => c.id === topId) && s.discardInfo[topId];
   s.foolPickup = (top && top.turnNo === s.turnNo - 1 && top.by !== pid)
     ? { knocker: pid, turnNo: s.turnNo, fool: top.by }
     : null;
@@ -372,7 +373,7 @@ export function knock(s, pid, faceDownCardId, rng = Math.random) {
     forcedBig: !s.playerStates[id].hasMelded, // มืด = ไม่เกิดเลย → เสียมาก
   }));
 
-  // โง่: คนน็อค "เก็บกองทิ้งสด" ตานี้ → คนทิ้งใบนั้นจ่ายแทนทั้งวง + วนทิศ
+  // โง่: คนน็อคเกิดด้วยใบที่เพิ่งถูกทิ้งในตานี้ → คนทิ้งใบนั้นจ่ายแทนทั้งวง + วนทิศ
   const ngoh = s.foolPickup && s.foolPickup.knocker === pid && s.foolPickup.turnNo === s.turnNo;
   if (ngoh) {
     const isDark = knockType === 'dark' || knockType === 'darkColor';
