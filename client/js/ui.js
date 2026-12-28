@@ -33,7 +33,7 @@ function card(c, { tag = 'span', cls = '', attr = '', by = '' } = {}) {
   const head = view?.round?.headId === c.id; const sp = isSpeto(c);
   const label = `${c.rank} ${SUIT[c.suit]}${sp ? ' สเปโต' : ''}${head ? ' ไพ่หัว' : ''}`;
   return `<${tag} class="card ${c.suit}${sp ? ' speto' : ''}${head ? ' head' : ''} ${cls}" data-id="${c.id}" ${tag === 'button' ? 'type="button"' : 'role="img"'} aria-label="${label}" ${attr}>`
-    + `<span class="ix"><b>${c.rank}</b>${ico(c.suit)}${head ? ico('crown', 'mk') : sp ? ico('star', 'mk') : ''}</span>${ico(c.suit, 'pip')}${by ? `<i class="by ${by}"></i>` : ''}</${tag}>`;
+    + `<span class="ix"><b${c.rank === '10' ? ' class="ten"' : ''}>${c.rank}</b>${ico(c.suit)}${head ? ico('crown', 'mk') : sp ? ico('star', 'mk') : ''}</span>${ico(c.suit, 'pip')}${by ? `<i class="by ${by}"></i>` : ''}</${tag}>`;
 }
 const mini = (cards, hot) => `<span class="minis">${cards.map((c) => card(c, { cls: c.id === hot ? 'hot' : '' })).join('')}</span>`;
 const byRank = (a, b) => RANK_ORDER[a.rank] - RANK_ORDER[b.rank];
@@ -45,9 +45,8 @@ const P = (id) => view.players.find((p) => p.id === id) ?? view.finalSummary?.fi
 const nameOf = (id) => (id === view.you ? 'คุณ' : esc(P(id)?.name ?? 'ผู้เล่น'));
 // สีประจำที่นั่ง: เรา=0, คนถัดไปตามเลขที่นั่ง=1..3
 const tint = (id) => { const ids = view.players.map((p) => p.id); return `p${(ids.indexOf(id) - ids.indexOf(view.you) + 4) % 4}`; };
-const initial = (n) => (n.match(/[ก-ฮA-Za-z0-9]/)?.[0] ?? '?').toUpperCase();
-const face = (p) => (p?.bot ? ico('bot') : initial(p?.name ?? '?'));
-const ava = (id) => `<span class="ava ${tint(id)}${P(id)?.bot ? ' bot' : ''}">${face(P(id))}</span>`;
+// รูปตัวละครผูกกับสีที่นั่ง (style: .ava.p0-3) เราเป็นแมวส้มเสมอ เพื่อนเป็นหมูป่า กบ นกกระเต็น
+const ava = (id) => `<span class="ava ${tint(id)}${P(id)?.bot ? ' bot' : ''}"></span>`;
 // ---------- บอท ----------
 const LV = { easy: ['มือใหม่', 1], mid: ['พอตัว', 2], hard: ['เซียน', 3] };
 const LV_NOTE = '<p class="note lvn"><b>มือใหม่</b> ลืมฝาก ทิ้งพลาดบ่อย <b>พอตัว</b> เล่นเป็น มีหลุดบ้าง <b>เซียน</b> นับไพ่ ระวังทุกใบที่ทิ้ง</p>';
@@ -103,11 +102,10 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.className = '
 // ปุ่มลำโพง: อยู่มุมขวาบนทุกหน้า กดครั้งเดียวเปิด/ปิด
 const sndBtn = () => `<button type="button" class="ib snd" data-do="sound" data-k="snd" role="switch" aria-checked="${prefs.sound}" aria-label="เสียงประกอบ">${ico(prefs.sound ? 'snd' : 'mute')}</button>`;
 // ---------- ล็อบบี้ ----------
-const demoCard = (id) => card({ id, suit: id[0], rank: id.slice(1) });
 function lobby() {
   screen = 'lobby'; const f = form;
-  app.innerHTML = `<main class="lobby mat">${sndBtn()}<header class="hero"><h1>ดัมมี่ไทย</h1><p>เปิดวง 4 คน ส่งลิงก์ให้เพื่อน แล้วระบบจดแต้มให้เอง</p>
-    <div class="fan" aria-hidden="true">${['SQ', 'HK', 'D7', 'SA', 'C2'].map(demoCard).join('')}</div></header>
+  app.innerHTML = `<main class="lobby mat">${sndBtn()}<header class="hero"><h1 class="logo" data-t="ดัมมี่ไทย">ดัมมี่ไทย</h1><p class="tagline">เปิดวง 4 คน ส่งลิงก์ให้เพื่อน แล้วระบบจดแต้มให้เอง</p>
+    <div class="cast" aria-hidden="true"></div></header>
   <form class="paper" id="lobby-form" novalidate>
     <div class="tabs" role="tablist"><button type="button" role="tab" data-tab="new" aria-selected="${f.tab === 'new'}">เปิดห้อง</button><button type="button" role="tab" data-tab="join" aria-selected="${f.tab === 'join'}">เข้าห้อง</button><button type="button" role="tab" data-tab="bot" aria-selected="${f.tab === 'bot'}">เล่นกับบอท</button></div>
     <label class="fld"><span>ชื่อของคุณ</span><input id="name" maxlength="12" autocomplete="nickname" value="${esc(f.name)}" placeholder="${f.tab === 'bot' ? 'ชื่อที่ใช้ในวง' : 'เพื่อนจะเห็นชื่อนี้'}"></label>
@@ -122,7 +120,7 @@ function lobby() {
 }
 const BOT_TRIO = ['ป้าแต๋ว', 'ลุงชัย', 'เจ๊เกียว'];
 function botForm() {
-  return `<fieldset class="fld bots"><legend>เพื่อนร่วมวง 3 ตัว เลือกระดับแยกกันได้</legend><ul>${BOT_TRIO.map((n, i) => `<li><span class="ava bot p${i + 1}">${ico('bot')}</span><span class="nm">${n}</span>${lvPick(i, n, form.bots[i], 'flvl')}</li>`).join('')}</ul>${LV_NOTE}</fieldset>
+  return `<fieldset class="fld bots"><legend>เพื่อนร่วมวง 3 ตัว เลือกระดับแยกกันได้</legend><ul>${BOT_TRIO.map((n, i) => `<li><span class="ava bot p${i + 1}"></span><span class="nm">${n}</span>${lvPick(i, n, form.bots[i], 'flvl')}</li>`).join('')}</ul>${LV_NOTE}</fieldset>
     <fieldset class="fld"><legend>เวลาต่อตาของคุณ</legend><div class="rates turns">${TURNS.map(([n, t]) => `<label><input type="radio" name="turn" value="${n}" ${form.botTurn === n ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
     <button class="btn go" type="submit">แจกไพ่เลย</button>`;
 }
@@ -254,10 +252,12 @@ function table() {
   const queue = [1, 2, 3].map((k) => pid(k * r.direction)); // เรียงตามลำดับที่จะเล่นต่อจากเรา
   const hot = new Set(prefs.assist ? picks.map((o) => o.i) : []); const low = r.stockCount <= 4;
   const keepScroll = $('.melds')?.scrollTop || 0; const sides = ['.left>.own', '.right>.own', '.chips']; const keepSide = sides.map((q) => $(q)?.scrollTop || 0); const focusKey = document.activeElement?.dataset?.k;
+  const SORT = { set: 'จัดชุด', suit: 'ดอก', rank: 'เลข', own: 'จัดเอง' };
+  const lead = `<div class="lead${mine ? ' my' : ''}">${mine ? '<i class="pal" aria-hidden="true"></i>' : ''}${mine && clock ? RING : ''}<p class="hint">${mine ? '<b>ตาคุณ</b> ' : ''}${hurry(x.hint)}</p><button type="button" class="sortb" data-do="sort" data-k="sort">เรียง: ${SORT[sortNow()]}</button></div>`; // จอนอน: อยู่บนคานไม้ด้านบน โต๊ะได้ที่เพิ่ม
   const bar = `<header class="bar"><button class="ib" data-do="menu" aria-label="เมนู">${ico('menu')}</button><span class="room">ห้อง ${view.code}</span>
     <span class="dir">${ico('cw', r.direction === 1 ? 'flip' : '')}<span>${r.direction === 1 ? 'วนทวนเข็ม' : 'วนตามเข็ม'}</span></span>${r.lastTurn ? '<span class="last">ตาสุดท้าย</span>' : ''}
     <button type="button" class="asw" data-do="assist" data-k="assist" role="switch" aria-checked="${prefs.assist}">ตัวช่วย<i></i></button>
-    ${sndBtn()}
+    ${sndBtn()}${m === 'land' ? lead : ''}
     <button class="score-b${money() && baht(liveTotal(view.you) * view.moneyRate).length > 7 ? ' long' : ''}" data-do="score">แต้ม <b class="${tone(liveTotal(view.you))}">${sign(liveTotal(view.you))}</b>${money() ? `<small>${baht(liveTotal(view.you) * view.moneyRate)}</small>` : ''}</button></header>`;
   const pile = `<section class="pile" aria-label="กองไพ่"><button type="button" class="stock${mine && r.phase === 'DRAW' && !r.lastTurn ? ' can' : ''}${low ? ' low' : ''}" data-do="draw" data-k="stock" aria-label="กองจั่ว เหลือ ${r.stockCount} ใบ" ${mine && r.phase === 'DRAW' && !r.lastTurn ? '' : 'disabled'}><i class="back"></i><b>${r.stockCount}</b></button>
     <div class="disc" data-fit="disc">${r.discard.map((c, i) => card(c, { tag: 'button', cls: hot.has(i) ? 'hot' : sel.has(c.id) ? 'dug' : '', attr: `data-dig="${i}" data-k="d${c.id}" ${mine && r.phase === 'DRAW' ? '' : 'tabindex="-1"'}` })).join('')}</div></section>`;
@@ -265,8 +265,7 @@ function table() {
   const groups = prefs.assist ? bestGroups(r.yourHand) : [];
   const chips = [...groups.map((g) => `<button type="button" class="chip" data-grp="${g.map((c) => c.id)}">${isValidSet(g) ? 'ตอง' : 'เรียง'} ${tidy(g).map((c) => `<span class="${c.suit}">${c.rank}${GLYPH[c.suit]}\uFE0E</span>`).join(' ')}</button>`),
     ...(x.speto ? ['<button type="button" class="chip sp" data-do="speto">โชว์สเปโตครบ 2 ใบ +6</button>'] : [])].join('');
-  const SORT = { set: 'จัดชุด', suit: 'ดอก', rank: 'เลข', own: 'จัดเอง' };
-  const dock = `<section class="dock${mine ? ' mine' : ''}" aria-label="ไพ่ในมือ">${mine && clock ? '<i class="drain"></i>' : ''}<div class="lead">${mine && clock ? RING : ''}<p class="hint">${mine ? '<b>ตาคุณ</b> ' : ''}${hurry(x.hint)}</p><button type="button" class="sortb" data-do="sort" data-k="sort">เรียง: ${SORT[sortNow()]}</button></div>
+  const dock = `<section class="dock${mine ? ' mine' : ''}" aria-label="ไพ่ในมือ">${mine && clock ? '<i class="drain"></i>' : ''}${m === 'land' ? '' : lead}
     ${chips ? `<div class="chips">${chips}</div>` : ''}<div class="hand" data-fit="hand">${hand().map((c) => card(c, { tag: 'button', cls: `${sel.has(c.id) ? 'sel' : ''}${auto === c.id ? ' auto' : ''}`, attr: `data-hand="${c.id}" data-k="h${c.id}" aria-pressed="${sel.has(c.id)}"` })).join('')}</div></section>
     <section class="acts" aria-label="คำสั่ง">${x.btns.map(([d, t, c, off]) => `<button type="button" class="btn ${c}" data-do="${d}" data-k="a${d}" ${off ? 'disabled' : ''}>${t}</button>`).join('') || `<p class="waitline">รอตาคุณ</p>`}</section>`;
   let mid;
@@ -356,15 +355,16 @@ function rankTag(x) {
 // หัวเรื่อง: ไพ่ใบปิด (หรือรูปผู้ชนะ) ชื่อ และวิธีชนะ
 function heroHtml(s, end) {
   const { winnerId, how, sub, shutCard } = heroText(s, end, nameOf);
-  return `<header class="rs-hero">${shutCard ? card(shutCard) : ava(winnerId)}<div><h1><span>${nameOf(winnerId)}</span> <b>${how}</b></h1>${sub ? `<p>${sub}</p>` : ''}</div></header>`;
+  return `<header class="rs-hero"><span class="champ">${winnerId === view.you ? '<i class="pal win" aria-hidden="true"></i>' : ava(winnerId)}${shutCard ? card(shutCard) : ''}</span><div><h1><span>${nameOf(winnerId)}</span> <b>${how}</b></h1>${sub ? `<p>${sub}</p>` : ''}</div></header>`;
 }
 // เกิด − ค้าง = สุทธิ : บอกทั้งสมการ จะได้รู้ว่าไพ่ค้างเอาไปหักจากอะไร
 const eqHtml = (x, shut) => (x.hand ? `<p class="eq"><span>เกิด <b>${x.laidPoints}</b></span><i>−</i><span>${shut ? 'ใบปิด' : 'ค้าง'} <b>${x.handPoints}</b></span><i>=</i><span class="eq-net">สุทธิ <b>${flat(x.net)}</b></span></p>` : '');
 // 1 คน = 1 แถว ดูผลได้โดยไม่ต้องกาง แตะแล้วเห็นที่มาทุกแต้ม
 function rowHtml(x, s, end, open) {
+  const rank = 1 + s.rows.filter((q) => q.roundScore > x.roundScore).length;
   const won = x.playerId === s.winnerId; const shut = isShut(s, end, x); const hand = x.hand && inHand(x);
-  return `<li class="${won ? 'won' : ''}${x.playerId === view.you ? ' me' : ''}"><details data-p="${x.playerId}" ${open.has(x.playerId) ? 'open' : ''}><summary><div class="rs-row">
-      ${ava(x.playerId)}<div class="who"><p class="nm"><span>${nameOf(x.playerId)}</span>${won ? ico('crown', 'cr') : ''}${rankTag(x)}</p>
+  return `<li class="${tint(x.playerId)} ${won ? 'won' : ''}${x.playerId === view.you ? ' me' : ''}"><details data-p="${x.playerId}" ${open.has(x.playerId) ? 'open' : ''}><summary><div class="rs-row">
+      <span class="fr">${ava(x.playerId)}<i class="medal m${rank}" aria-label="อันดับ ${rank}">${rank}</i></span><div class="who"><p class="nm"><span>${nameOf(x.playerId)}</span>${won ? ico('crown', 'cr') : ''}${rankTag(x)}</p>
       ${hand?.length ? `<p class="held"><span class="minis tight" style="--n:${hand.length}">${hand.map((c) => card(c)).join('')}</span></p>` : ''}</div>${eqHtml(x, shut)}
       <p class="amt"><b class="${tone(x.roundScore)}">${sign(x.roundScore)}</b><span>สะสม ${sign(x.totalScore)}</span>${money() ? `<span class="${tone(x.money)}">${baht(x.money)}</span>` : ''}</p>${ico('chev', 'chev')}</div></summary>${moreHtml(x, shut)}</details></li>`;
 }
@@ -391,7 +391,7 @@ function summary() {
 }
 function match() {
   screen = 'match'; const rows = view.finalSummary.slice().sort((a, b) => b.totalScore - a.totalScore); const pay = settle(rows); const host = view.you === view.hostId;
-  app.innerHTML = `<main class="sum fin mat"><section class="paper">${sndBtn()}<h1>${money() ? 'คิดเงินจบแมตช์' : 'สรุปแต้มจบแมตช์'}</h1><ol class="rows">${rows.map((x, i) => `<li class="${i === 0 ? 'win' : ''}">${ava(x.playerId)}<span class="nm">${nameOf(x.playerId)}${P(x.playerId)?.connected === false ? '<small class="off">หลุดอยู่</small>' : ''}</span><b class="big ${tone(x.totalScore)}">${money() ? baht(x.money) : sign(x.totalScore)}</b>${money() ? `<span class="tot">${sign(x.totalScore)} คะแนน</span>` : ''}</li>`).join('')}</ol></section>
+  app.innerHTML = `<main class="sum fin mat"><section class="paper">${sndBtn()}<h1>${money() ? 'คิดเงินจบแมตช์' : 'สรุปแต้มจบแมตช์'}</h1><ol class="rows">${rows.map((x, i) => `<li class="${tint(x.playerId)} ${i === 0 ? 'win' : ''}"><span class="fr">${ava(x.playerId)}${((n) => `<i class="medal m${n}" aria-label="อันดับ ${n}">${n}</i>`)(1 + rows.filter((q) => q.totalScore > x.totalScore).length)}</span><span class="nm">${nameOf(x.playerId)}${P(x.playerId)?.connected === false ? '<small class="off">หลุดอยู่</small>' : ''}</span><b class="big ${tone(x.totalScore)}">${money() ? baht(x.money) : sign(x.totalScore)}</b>${money() ? `<span class="tot">${sign(x.totalScore)} คะแนน</span>` : ''}</li>`).join('')}</ol></section>
     <section class="paper">${!money() ? `<h2>เล่นต่อไหม</h2><p class="note">${NO_MONEY}</p>` : `<h2>ใครจ่ายใคร</h2>${pay.length ? `<ul class="pay">${pay.map((p) => `<li>${ava(p.from)}<span>${nameOf(p.from)} จ่าย ${nameOf(p.to)}</span><b>${p.amount}฿</b></li>`).join('')}</ul>` : '<p class="note">เสมอกันหมด ไม่ต้องจ่าย</p>'}
     <p class="note">แอปแค่จดยอดให้ ไม่มีการโอนเงินในนี้</p>`}${!money() && host ? '<button class="btn go" data-do="again">เล่นใหม่ หรือปรับบอท</button>' : ''}<button class="btn${money() ? ' go' : ''}" data-do="copysum">คัดลอกสรุปไปส่งในแชท</button><div class="row">${money() && host ? '<button class="btn" data-do="again">เล่นแมตช์ใหม่</button>' : ''}<button class="btn" data-do="leave">ออกจากห้อง</button></div></section></main>`;
 }
