@@ -157,7 +157,34 @@ test('สรุปรอบ: ไพ่ค้างมือ แต้มรา�
   assert.equal(row('p1').breakdown.find((x) => x.type === 'KNOCK').tier, undefined);
 });
 
-test('startNextRound: หมุนเจ้ามือ (+ ส่งทิศต่อ) + สะสมคะแนนข้ามรอบ', () => {
+test('startGame: สุ่มคนเริ่มได้ครบทุกที่นั่ง รวมแมตช์ใหม่', () => {
+  const room = makeFullRoom();
+  for (const [value, seat] of [[0, 0], [0.25, 1], [0.5, 2], [0.999, 3]]) {
+    startGame(room, { rng: () => value });
+    assert.equal(room.round.dealerSeat, seat);
+    assert.equal(room.round.currentSeat, seat);
+    closeRoom(room);
+    newMatch(room);
+  }
+});
+
+test('startNextRound: คนน็อครอบก่อนเริ่มก่อน', () => {
+  for (const seat of [0, 1, 2, 3]) {
+    const room = makeFullRoom();
+    startGame(room, { rng: () => 0.5 });
+    const r = room.round;
+    const pid = r.playerIds[seat];
+    r.currentSeat = seat; r.phase = 'ACTION';
+    r.hands[pid] = [{ id: 'S5', suit: 'S', rank: '5' }];
+    r.playerStates[pid] = { hasMelded: true, firstMeldTurn: 0, hasPlayed: true, shownSpeto: false };
+    applyAction(room, pid, 'KNOCK', { faceDownCardId: 'S5' });
+    startNextRound(room);
+    assert.equal(room.round.dealerSeat, seat);
+    assert.equal(room.round.currentSeat, seat);
+  }
+});
+
+test('startNextRound: กองหมดให้คนชนะรอบเริ่ม (+ ส่งทิศต่อ) + สะสมคะแนนข้ามรอบ', () => {
   const room = makeFullRoom();
   startGame(room, { rng: () => 0 });
   // จบรอบแรกแบบกองหมด (เร็วๆ)
@@ -169,10 +196,11 @@ test('startNextRound: หมุนเจ้ามือ (+ ส่งทิศต
   });
   applyAction(room, 'p1', 'PASS');
   assert.ok(room.awaitingNextRound);
-  assert.equal(room.dealerSeat, 1); // หมุนจาก 0 → 1
+  const seat = r.playerIds.indexOf(r.winnerId);
+  assert.equal(room.dealerSeat, seat);
   startNextRound(room, { rng: () => 0 });
-  assert.equal(room.round.dealerSeat, 1);
-  assert.equal(room.round.currentSeat, 1);
+  assert.equal(room.round.dealerSeat, seat);
+  assert.equal(room.round.currentSeat, seat);
   assert.ok(!room.awaitingNextRound);
 });
 

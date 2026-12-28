@@ -457,8 +457,7 @@ export function allowedActions(s, pid) {
   return acts;
 }
 
-// เจ้ามือรอบถัดไป — หมุนตามทิศปัจจุบัน (โง่ทำให้วนกลับด้านได้)
+// คนเริ่มรอบถัดไป = คนน็อค (กองหมดไม่มีคนน็อค = คนชนะรอบนั้น)
 export function nextDealerSeat(s) {
-  const n = s.playerIds.length;
-  return (((s.dealerSeat + s.direction) % n) + n) % n;
+  return s.playerIds.indexOf(s.winnerId);
 }

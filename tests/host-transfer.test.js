@@ -12,7 +12,7 @@ function setup(t, { start = true } = {}) {
     on(ev, fn) { if (ev === 'connection') onConnection = fn; },
     to: (sid) => ({ emit(event, data) { if (event === 'room:update') inbox.set(sid, structuredClone(data)); } }),
   };
-  const server = createGameServer(io);
+  const server = createGameServer(io, { rng: () => 0 });
   const connect = () => {
     const handlers = new Map();
     const socket = {

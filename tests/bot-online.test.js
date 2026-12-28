@@ -29,9 +29,9 @@ function clock(t) {
 }
 const STEP = BOT_MAX_MS;
 
-function solo(extra = {}) {
+function solo(extra = {}, rng = () => 0) {
   const io = makeFakeIo();
-  const game = createGameServer(io);
+  const game = createGameServer(io, { rng }); // ค่าเริ่มต้น = คนได้เริ่มก่อน
   const me = io.connect('s0');
   const made = me.send('room:create', { name: 'A', bots: ['easy', 'mid', 'hard'], ...extra });
   assert.equal(made.ok, true);
@@ -61,6 +61,19 @@ test('คน 1 + บอท 3: เปิดห้องแล้วแจกเ�
   runBots(t, g);
   assert.ok(g.room.round.turnNo > turnNo);
   assert.equal(botToPlay(g.room), null);
+});
+
+test('สุ่มได้บอทเริ่มก่อน: บอทรอแจกไพ่จบแล้วเดินเอง จนถึงตาคน', (t) => {
+  clock(t);
+  const g = solo({ turnSeconds: 30 }, () => 0.5);
+  assert.equal(g.view().round.currentSeat, 2);
+  assert.equal(g.game.botTimers.size, 1);
+  assert.equal(g.game.turnTimers.size, 0, 'ตาบอทไม่ตั้งนาฬิกาเล่นแทน');
+  t.mock.timers.tick(DEAL_MS + BOT_MIN_MS - 1);
+  assert.equal(g.room.round.phase, 'DRAW', 'ต้องรอแจกไพ่จบก่อน');
+  runBots(t, g);
+  assert.equal(g.room.round.currentSeat, 0);
+  assert.equal(g.game.turnTimers.size, 1);
 });
 
 test('bots ผิดรูปแบบ → ปฏิเสธ และไม่มีห้องค้าง', () => {

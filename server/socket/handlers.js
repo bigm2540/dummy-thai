@@ -13,7 +13,7 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const humanOnline = (room) => room.players.some((p) => !p.bot && p.connected); // บอท connected ตลอด ไม่นับ
 const validBots = (v) => Array.isArray(v) && v.length < rm.MAX_PLAYERS && [...v].every((l) => BOT_LEVELS.includes(l));
 
-export function createGameServer(io, { now = Date.now } = {}) {
+export function createGameServer(io, { now = Date.now, rng } = {}) {
   const lastEmote = new WeakMap(); // ผู้เล่น -> เวลาที่ส่งอิโมจิล่าสุด (ผูกกับตัวคน ต่อใหม่ก็ยังนับต่อ)
   const rooms = new Map();        // code -> room
   const conns = new Map();        // code -> Map(playerId -> socketId)
@@ -209,7 +209,7 @@ export function createGameServer(io, { now = Date.now } = {}) {
       const settings = { ...rm.DEFAULT_SETTINGS, turnSeconds: rm.cleanTurnSeconds(turnSeconds) };
       const r = rm.createRoom({ hostName: name, moneyRate, settings });
       for (const level of bots ?? []) rm.addBot(r, level);
-      if (r.players.length === rm.MAX_PLAYERS) rm.startGame(r); // เล่นคนเดียวกับบอท 3 → แจกเลย
+      if (r.players.length === rm.MAX_PLAYERS) rm.startGame(r, { rng }); // เล่นคนเดียวกับบอท 3 → แจกเลย
       rooms.set(r.code, r);
       const host = r.players[0];
       bindSocket(socket, r.code, host.id);
@@ -239,7 +239,7 @@ export function createGameServer(io, { now = Date.now } = {}) {
 
     on('room:start', (_payload, cb) => {
       const r = room(); requireHost(r);
-      rm.startGame(r);
+      rm.startGame(r, { rng });
       reply(cb, true);
       broadcast(r.code);
     });

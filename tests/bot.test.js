@@ -63,7 +63,7 @@ test('โทเคนของบอทใช้เข้าห้องไม�
 
 test('บอทเห็นเท่าที่คนเห็น: ไพ่ในมือคนอื่นเปลี่ยน คำตอบของบอทไม่เปลี่ยน', () => {
   const rng = seeded(4);
-  const room = withBots('hard', 'hard', 'hard'); rm.startGame(room, { deck: shuffle(buildDeck(), rng) });
+  const room = withBots('hard', 'hard', 'hard'); rm.startGame(room, { deck: shuffle(buildDeck(), rng), rng: () => 0 });
   room.round.currentSeat = 1; const id = 'p2';
   for (const lv of BOT_LEVELS) {
     const before = botMove(getPlayerView(room.round, id), lv, seeded(1));
@@ -76,7 +76,7 @@ function play(levels, rounds, seed) {
   const rng = seeded(seed); const pts = levels.map(() => 0);
   for (let n = 0; n < rounds; n++) {
     const room = rm.createRoom({ hostName: 'a' }); for (let i = 1; i < 4; i++) rm.joinRoom(room, { name: `b${i}` });
-    rm.startGame(room, { deck: shuffle(buildDeck(), rng) }); const r = room.round; r.currentSeat = n % 4; r.dealerSeat = n % 4;
+    rm.startGame(room, { deck: shuffle(buildDeck(), rng), rng: () => 0 }); const r = room.round; r.currentSeat = n % 4; r.dealerSeat = n % 4;
     for (let g = 0; r.status === 'PLAYING'; g++) {
       assert.ok(g < 900, 'รอบค้าง'); const pid = r.playerIds[r.currentSeat];
       rm.applyAction(room, pid, ...botMove(getPlayerView(r, pid), levels[r.playerIds.indexOf(pid)], rng)); // เดินผิดกติกา = โยน error = เทสตก
@@ -92,7 +92,7 @@ test('ฝีมือเรียงตามระดับ และไม่�
   assert.ok(hard > (mid1 + mid2) / 2, `เซียน ${hard} พอตัว ${mid1}/${mid2}`);
 });
 test('playBot เล่นจนจบรอบได้ และไม่เล่นแทนคน', () => {
-  const room = withBots('easy', 'mid', 'hard'); rm.startGame(room, { deck: shuffle(buildDeck(), seeded(9)) });
+  const room = withBots('easy', 'mid', 'hard'); rm.startGame(room, { deck: shuffle(buildDeck(), seeded(9)), rng: () => 0 });
   assert.equal(rm.botToPlay(room), null); assert.equal(rm.playBot(room), null);
   for (let g = 0; g < 900 && !room.awaitingNextRound; g++) if (!rm.playBot(room, Math.random)) rm.playTimeout(room);
   assert.equal(room.awaitingNextRound, true);

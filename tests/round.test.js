@@ -783,13 +783,11 @@ test('ตาสุดท้าย: เก็บกองแล้วทิ้ง
   assert.ok(isZeroSum(totals(s)));
 });
 
-test('หมุนเจ้ามือ: ตามทิศ (+1 ปกติ, −1 เมื่อวนทิศจากโง่)', () => {
+test('คนเริ่มรอบถัดไป = คนน็อค/คนชนะรอบ ไม่ขึ้นกับทิศเล่น', () => {
   const s = startRound({ playerIds: P, dealerSeat: 0 });
-  assert.equal(nextDealerSeat(s), 1);
-  s.direction = -1;
-  assert.equal(nextDealerSeat(s), 3);            // (0−1+4)%4 = 3
-  s.dealerSeat = 2; s.direction = 1;
-  assert.equal(nextDealerSeat(s), 3);
+  for (const direction of [1, -1]) {
+    P.forEach((id, seat) => assert.equal(nextDealerSeat({ ...s, direction, winnerId: id }), seat));
+  }
 });
 
 test('startRound รับ direction (วนทิศคงอยู่ข้ามรอบ)', () => {

@@ -52,7 +52,7 @@ function emitsTo(io, sid, event) {
 // สร้างห้องครบ 4 คน คืน { io, server, sockets, code }
 function setupRoom(opts) {
   const io = makeFakeIo();
-  const server = createGameServer(io, opts);
+  const server = createGameServer(io, { rng: () => 0, ...opts }); // ให้ p1 เริ่มก่อนในเทส
   const s1 = io._connect('sid1');
   const r = call(s1, 'room:create', { name: 'A' });
   const code = r.code;

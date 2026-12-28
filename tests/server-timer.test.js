@@ -29,7 +29,7 @@ const clock = (t) => t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
 // ห้อง 4 คน · คืนตัวช่วยสำหรับคนที่ถึงตา
 function setup({ turnSeconds = 30, start = true } = {}) {
   const io = makeFakeIo();
-  const game = createGameServer(io);
+  const game = createGameServer(io, { rng: () => 0 });
   const socks = [io.connect('s0')];
   const made = socks[0].send('room:create', { name: 'A', turnSeconds });
   const { code } = made;
@@ -171,7 +171,7 @@ test('เล่นแทนพลาด: log ครั้งเดียว ไ�
 
 test('เรทเงิน: รับจำนวนเต็ม 1–9999 และไม่ส่งมาใช้ค่าเริ่มต้น', () => {
   const io = makeFakeIo();
-  const game = createGameServer(io);
+  const game = createGameServer(io, { rng: () => 0 });
   for (const [moneyRate, want] of [[1, 1], [9999, 9999], [undefined, 1]]) {
     const s = io.connect(`ok${want}${moneyRate}`);
     const res = s.send('room:create', { name: 'A', moneyRate });
@@ -240,7 +240,7 @@ test('มีคนกลับมาก่อน 30 นาที: ยกเล�
 test('socket เดียวเปิดห้องซ้ำ: ห้องเก่าไม่ค้างเป็นออนไลน์', (t) => {
   clock(t);
   const io = makeFakeIo();
-  const game = createGameServer(io);
+  const game = createGameServer(io, { rng: () => 0 });
   const s = io.connect('one');
   const a = s.send('room:create', { name: 'A' });
   const b = s.send('room:create', { name: 'A' });

@@ -107,7 +107,7 @@ export function createRoom({
     round: null,
     awaitingNextRound: false,
     lastSummary: null,
-    dealerSeat: 0,        // เจ้ามือรอบถัดไป (หมุนข้ามรอบ)
+    dealerSeat: 0,        // ที่นั่งคนเริ่มรอบถัดไป
     direction: 1,         // ทิศปัจจุบัน (โง่ทำให้วนกลับ — ส่งต่อข้ามรอบ)
     seq: 0,               // ตัวนับสร้าง id (id เสถียร ไม่จัดใหม่ตอนมีคนออก)
     genToken,
@@ -259,23 +259,23 @@ export function isGraceExpired(room, playerId, now = Date.now()) {
 }
 
 // ---------- เริ่มเกม / รอบ ----------
-export function startGame(room, { deck, rng } = {}) {
+export function startGame(room, { deck, rng = Math.random } = {}) {
   if (room.status !== 'WAITING') throw new Error('เริ่มเกมได้เฉพาะตอนรอผู้เล่น');
   if (room.players.length !== MAX_PLAYERS) throw new Error('ต้องมีผู้เล่นครบ 4 คนก่อนเริ่ม');
   if (room.players.some((p) => !p.connected)) throw new Error('มีผู้เล่นหลุดอยู่ — รอให้กลับมาก่อนเริ่ม');
   room.status = 'PLAYING';
-  room.dealerSeat = 0;
+  room.dealerSeat = Math.floor(rng() * MAX_PLAYERS); // รอบแรกของแมตช์ สุ่มคนเริ่ม
   room.direction = 1;
-  startNewRound(room, { deck, rng });
+  startNewRound(room, { deck });
   return room;
 }
 
-// host เริ่มรอบใหม่หลังจบรอบ — หมุนเจ้ามือ + ส่งทิศต่อ
-export function startNextRound(room, { deck, rng } = {}) {
+// host เริ่มรอบใหม่หลังจบรอบ — คนชนะรอบก่อนเริ่ม + ส่งทิศต่อ
+export function startNextRound(room, { deck } = {}) {
   if (room.status !== 'PLAYING' || !room.awaitingNextRound) {
     throw new Error('ยังไม่ถึงเวลาเริ่มรอบใหม่');
   }
-  startNewRound(room, { deck, rng });
+  startNewRound(room, { deck });
   return room;
 }
 
@@ -338,7 +338,7 @@ export function applyAction(room, playerId, action, payload = {}) {
   return room;
 }
 
-// รอบจบ → บวกคะแนนสะสม + สร้าง summary + หมุนเจ้ามือ/ทิศสำหรับรอบหน้า
+// รอบจบ → บวกคะแนนสะสม + สร้าง summary + เลือกคนเริ่ม/ทิศสำหรับรอบหน้า
 function finalizeRound(room) {
   const r = room.round;
   const roundTotals = totals(r);
@@ -347,7 +347,7 @@ function finalizeRound(room) {
   }
   room.lastSummary = buildSummary(room, roundTotals);
   room.awaitingNextRound = true;
-  // เตรียมรอบหน้า: เจ้ามือถัดไป + ส่งทิศต่อ (วนทิศจากโง่คงอยู่จนกว่าจะโง่อีก)
+  // เตรียมรอบหน้า: คนน็อคเริ่มก่อน + ส่งทิศต่อ (วนทิศจากโง่คงอยู่จนกว่าจะโง่อีก)
   room.dealerSeat = nextDealerSeat(r);
   room.direction = r.direction;
 }
