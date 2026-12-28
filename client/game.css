@@ -15,7 +15,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:#0E1B3D url
 .logo,.bigcode,.rs-hero h1,.rs-hero p,.rs .amt b,.rs-cap h2,.btn.go,.btn.risk,.btn.knock,.seat .cnt,.stock b,.medal,.sh header h2,.hero p,.score-b b{-webkit-text-stroke:var(--sw,4px) var(--ol);paint-order:stroke fill;stroke-linejoin:round}
 .paper h1,.paper h2{font-family:var(--game);font-weight:600}
 /* กรอบไม้ขอบทอง */
-.paper,.table::before,dialog{border:10px solid transparent;border-radius:22px;box-shadow:0 0 0 2.5px var(--ol),inset 0 0 0 2.5px var(--ol),inset 0 0 0 5px var(--gold),inset 0 0 0 6.5px var(--ol),0 8px 0 1px rgba(10,5,20,.45)}
+.paper,.board,dialog{border:10px solid transparent;border-radius:22px;box-shadow:0 0 0 2.5px var(--ol),inset 0 0 0 2.5px var(--ol),inset 0 0 0 5px var(--gold),inset 0 0 0 6.5px var(--ol),0 8px 0 1px rgba(10,5,20,.45)}
 .paper{padding:20px 18px 18px;background:linear-gradient(#FFF8E6,#FBE7BE) padding-box,var(--wood) border-box}
 .link{color:#8A3A12}
 /* ปุ่มนูน */
@@ -68,29 +68,27 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:#0E1B3D url
 .score-b b{--sw:4px;color:#FFE45C!important;text-shadow:none}
 .asw i{box-shadow:0 0 0 2px var(--ol)}.asw[aria-checked=true] i{background:#3FAE3C}
 .last{box-shadow:0 0 0 2px var(--ol)}
-.table::before{content:"";background:var(--felt) padding-box,var(--wood) border-box;min-height:0;min-width:0}
-.table::after{content:"";pointer-events:none;z-index:1;--qa:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg  stroke-linejoin='round'%3E%3Cpath d='M3 37V15Q3 3 15 3H37L28 11H19Q11 11 11 19V28Z' fill='%23F6C04D' stroke='%231D0F1E' stroke-width='2.500'/%3E%3Ccircle cx='11.500' cy='11.500' r='4' fill='%23E2468A' stroke='%231D0F1E' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E");--qb:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg transform='translate(40) scale(-1 1)' stroke-linejoin='round'%3E%3Cpath d='M3 37V15Q3 3 15 3H37L28 11H19Q11 11 11 19V28Z' fill='%23F6C04D' stroke='%231D0F1E' stroke-width='2.500'/%3E%3Ccircle cx='11.500' cy='11.500' r='4' fill='%23E2468A' stroke='%231D0F1E' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E");--qc:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg transform='translate(0 40) scale(1 -1)' stroke-linejoin='round'%3E%3Cpath d='M3 37V15Q3 3 15 3H37L28 11H19Q11 11 11 19V28Z' fill='%23F6C04D' stroke='%231D0F1E' stroke-width='2.500'/%3E%3Ccircle cx='11.500' cy='11.500' r='4' fill='%23E2468A' stroke='%231D0F1E' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E");--qd:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg transform='translate(40 40) scale(-1 -1)' stroke-linejoin='round'%3E%3Cpath d='M3 37V15Q3 3 15 3H37L28 11H19Q11 11 11 19V28Z' fill='%23F6C04D' stroke='%231D0F1E' stroke-width='2.500'/%3E%3Ccircle cx='11.500' cy='11.500' r='4' fill='%23E2468A' stroke='%231D0F1E' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E")}
-.opps{gap:12px;padding:16px 8px 8px 9px}
+.board{background:var(--felt) padding-box,var(--wood) border-box;min-height:0;min-width:0}
+.board::after{content:"";pointer-events:none;z-index:1;--qa:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg  stroke-linejoin='round'%3E%3Cpath d='M3 37V15Q3 3 15 3H37L28 11H19Q11 11 11 19V28Z' fill='%23F6C04D' stroke='%231D0F1E' stroke-width='2.500'/%3E%3Ccircle cx='11.500' cy='11.500' r='4' fill='%23E2468A' stroke='%231D0F1E' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E");--qb:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg transform='translate(40) scale(-1 1)' stroke-linejoin='round'%3E%3Cpath d='M3 37V15Q3 3 15 3H37L28 11H19Q11 11 11 19V28Z' fill='%23F6C04D' stroke='%231D0F1E' stroke-width='2.500'/%3E%3Ccircle cx='11.500' cy='11.500' r='4' fill='%23E2468A' stroke='%231D0F1E' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E");--qc:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg transform='translate(0 40) scale(1 -1)' stroke-linejoin='round'%3E%3Cpath d='M3 37V15Q3 3 15 3H37L28 11H19Q11 11 11 19V28Z' fill='%23F6C04D' stroke='%231D0F1E' stroke-width='2.500'/%3E%3Ccircle cx='11.500' cy='11.500' r='4' fill='%23E2468A' stroke='%231D0F1E' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E");--qd:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cg transform='translate(40 40) scale(-1 -1)' stroke-linejoin='round'%3E%3Cpath d='M3 37V15Q3 3 15 3H37L28 11H19Q11 11 11 19V28Z' fill='%23F6C04D' stroke='%231D0F1E' stroke-width='2.500'/%3E%3Ccircle cx='11.500' cy='11.500' r='4' fill='%23E2468A' stroke='%231D0F1E' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E")}
 /* ป้ายผู้เล่น: รูปในกรอบ + ชื่อสีประจำตัว + แต้มบนแถบน้ำตาล */
-.seat,.port .seat,.land .seat,.wide .seat{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr 1fr;column-gap:0;padding:0;border:0;border-radius:12px;background:none;overflow:visible;align-items:stretch}
-.seat .ava,.wide .seat .ava,.wide .left .seat .ava,.wide .right .seat .ava{display:block;grid-area:1/1/3/2;width:50px;height:50px;z-index:1}
-.seat .nm,.seat .sc,.wide .seat .nm,.wide .seat .sc,.wide .left .seat .nm,.wide .right .seat .nm,.wide .left .seat .sc,.wide .right .seat .sc{grid-column:2;margin-left:-4px;padding:0 6px 0 12px;align-content:center;box-shadow:0 0 0 2px var(--ol);min-width:0}
+.seat{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:1fr 1fr;column-gap:0;padding:0;border:0;border-radius:12px;background:none;overflow:visible;align-items:stretch}
+.seat .ava{display:block;grid-area:1/1/3/2;width:50px;height:50px;z-index:1}
+.seat .nm,.seat .sc{grid-column:2;margin-left:-4px;padding:0 6px 0 12px;align-content:center;box-shadow:0 0 0 2px var(--ol);min-width:0}
 .seat .nm{grid-row:1;margin-top:3px;font-size:15px;line-height:21px;color:var(--ol);border-radius:0 8px 0 0;background:linear-gradient(color-mix(in srgb,var(--c),#fff 40%),var(--c))}
 .seat .sc,.seat.on .sc{grid-row:2;margin-bottom:3px;border-radius:0 0 8px 0;background:linear-gradient(#5A2E18,#3A1A0D);color:#FFE45C;font-weight:700;font-size:15px;line-height:21px;white-space:nowrap}
 .seat .cnt{--sw:3.5px;position:absolute;z-index:2;left:29px;top:32px;grid-area:auto;width:23px;height:29px;display:grid;place-items:center;font-size:16px;line-height:1;color:#fff}
 .seat .cnt .back{position:absolute;inset:0;width:auto;height:auto;z-index:-1;rotate:7deg;border-width:1.5px;border-radius:4px}
-.seat.on{background:none;color:inherit}.seat.on .ava,.wide .seat.on .ava{border-color:#FFF27A;box-shadow:0 0 0 2px var(--ol),0 0 0 5px #FFE45C,0 0 18px 6px rgba(255,228,92,.75)}
+.seat.on{background:none;color:inherit}.seat.on .ava{border-color:#FFF27A;box-shadow:0 0 0 2px var(--ol),0 0 0 5px #FFE45C,0 0 18px 6px rgba(255,228,92,.75)}
 .seat.on .nm,.seat.on .sc{box-shadow:0 0 0 2px var(--ol),0 0 0 4px #FFE45C}
 .seat>.drain{left:52px;right:2px;bottom:3px;height:4px;color:#FFE45C;opacity:1;z-index:2}
 [data-rush^=they] .seat.on{background:none}[data-rush^=they] .seat.on .sc{background:linear-gradient(#E8386E,#A3123F)}
 /* กระดาน */
-.melds{scrollbar-color:#F6C04D transparent;--cw:36px}
 .own{border:0;padding:7px 8px 8px;border-radius:12px;background:color-mix(in srgb,var(--k),transparent 22%);box-shadow:inset 0 0 0 1.5px rgba(10,5,20,.55),inset 0 0 0 3px color-mix(in srgb,var(--c),transparent 45%)}
 .own-nm{color:var(--ol);background:var(--c);border-radius:7px;padding:0 7px;line-height:21px;box-shadow:0 0 0 1.5px var(--ol);min-width:0}
 .none{color:#D9F2EA}
 .meld.can{outline-color:#FFE45C;box-shadow:0 0 16px 3px rgba(255,228,92,.7)}
 /* แถบกองไพ่สีเลือดนกเส้นทอง */
-.pile,.wide .pile{background:linear-gradient(#8E1C33,#6A1027);box-shadow:0 -2px 0 var(--ol),0 -4.5px 0 var(--gold),0 -6px 0 var(--ol),0 2px 0 var(--ol),0 4.5px 0 var(--gold),0 6px 0 var(--ol)}
+.pile{background:linear-gradient(#8E1C33,#6A1027);box-shadow:0 -2px 0 var(--ol),0 -4.5px 0 var(--gold),0 -6px 0 var(--ol),0 2px 0 var(--ol),0 4.5px 0 var(--gold),0 6px 0 var(--ol)}
 .pile.drop{background:#B3324E}
 .stock b{--sw:4px;background:none;color:#fff;font-size:22px;width:auto;height:auto;inset:0;margin:0}
 .stock::after{content:"";position:absolute;inset:0;margin:auto;width:32px;height:32px;border-radius:50%;background:rgba(29,15,30,.72);box-shadow:0 0 0 2px var(--gold)}.stock b{z-index:1}
@@ -115,32 +113,16 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:#0E1B3D url
 #flash{border-radius:16px;box-shadow:0 0 0 2.5px var(--ol),0 0 0 6px #FFF4DC,0 0 0 8.5px var(--ol),0 14px 26px rgba(5,2,15,.5);padding:12px 20px}#flash b{font-family:var(--game);font-weight:600}
 #toast{background:#FFFBEF;border-radius:14px;box-shadow:0 0 0 2.5px var(--ol),0 0 0 5px var(--gold),0 0 0 7px var(--ol)}
 /* มือถือตั้ง */
-.port::before{grid-row:3/5;grid-column:1;margin:6px 6px 9px}
-.port::after{grid-row:3/5;grid-column:1;margin:4px 4px 7px;background:var(--qa) 0 0/30px no-repeat,var(--qb) 100% 0/30px no-repeat,var(--qc) 0 100%/30px no-repeat,var(--qd) 100% 100%/30px no-repeat}
-.port .melds{margin:20px 20px 0;padding:0 2px 12px}.port .pile{margin:0 16px 25px}
-.port .opps{padding-top:15px}
 /* มือถือนอน */
-.table.land{grid-template-columns:138px minmax(0,1fr) 128px;grid-template-rows:44px minmax(0,1fr) auto auto}
 .land .bar{min-height:44px}.land .bar .ib{width:32px;height:32px;font-size:15px}
-.land::before,.land::after{grid-row:2/4;grid-column:2;margin:9px 3px 6px}.land::before{border-width:8px}
-.land::after{margin:7px 1px 4px;background:var(--qa) 0 0/28px no-repeat,var(--qb) 100% 0/28px no-repeat,var(--qc) 0 100%/28px no-repeat,var(--qd) 100% 100%/28px no-repeat}
-.land .opps{padding:16px 4px 4px 10px;gap:13px}.land .melds{margin:20px 14px 0;padding:0 0 10px}.land .pile{margin:0 11px 20px}
-.land .acts{background:none;gap:11px;padding:10px 10px 4px}
-.land .own{padding:5px 7px 6px}.land .dock{padding-top:9px}
+.land .dock{padding-top:9px}
 .land .bar .room,.land .bar .dir>span{display:none}.land .bar{padding-right:calc(12px + var(--sar));gap:6px}
 .land .lead{flex:1;min-width:0;align-self:stretch;padding:0 4px;gap:9px;text-shadow:none}.land .lead.my{padding-left:62px}.land .lead .pal{width:58px;height:58px;bottom:-12px;left:0}
 .land .hint{white-space:normal;overflow-wrap:anywhere;font-size:14px;line-height:1.2;padding:3px 10px;align-self:center;min-height:32px}.land .ring{width:36px;height:36px}.land .ring b{font-size:15px}.land .sortb{min-height:32px;font-size:13px}.land .score-b{margin-left:0}
 .land .hand{padding-top:16px}
 @media (max-width:760px){.land .lead.my{padding-left:4px}.land .lead .pal{display:none}.land .asw{font-size:0}}
 /* จอใหญ่ */
-.wide::before,.wide::after{grid-row:2/5;grid-column:1/4;margin:14px 12px 10px}.wide::before{border-width:14px;border-radius:30px}
-.wide::after{background:var(--qa) 0 0/54px no-repeat,var(--qb) 100% 0/54px no-repeat,var(--qc) 0 100%/54px no-repeat,var(--qd) 100% 100%/54px no-repeat}
-.wide .north{padding-top:38px}.wide .mine-z{padding-bottom:34px}.wide .left{padding-left:38px}.wide .right{padding-right:38px}
-.wide .seat .ava,.wide .left .seat .ava,.wide .right .seat .ava{width:62px;height:62px;border-width:4px;border-radius:14px}.wide .seat .nm{font-size:17px;margin-top:5px}.wide .seat .sc{font-size:16px;margin-bottom:5px}.wide .seat .cnt{left:36px;top:27px;width:26px;height:33px;font-size:18px}.wide .seat>.drain{left:66px;bottom:5px}
-.wide .north .seat{min-width:200px}
-.zone .own{background:none;box-shadow:none;border:0;padding:0}.mine-z .own{padding:6px 12px 8px;background:color-mix(in srgb,var(--k),transparent 22%);box-shadow:inset 0 0 0 1.5px rgba(10,5,20,.55),inset 0 0 0 3px color-mix(in srgb,var(--c),transparent 45%)}
-.wide .pile{padding:14px 18px;border-radius:14px;box-shadow:0 0 0 2px var(--ol),0 0 0 4.5px var(--gold),0 0 0 6.5px var(--ol)}.north{overflow:visible}.wide .left,.wide .right{gap:18px}.wide .hint{flex:1;min-height:46px}.wide .lead.my{padding-left:98px}.wide .lead .pal{width:94px;height:94px}
-.wide .acts{padding-bottom:18px}
+.wide .hint{flex:1;min-height:46px}.wide .lead.my{padding-left:98px}.wide .lead .pal{width:94px;height:94px}
 .log{border-radius:0;border-width:0 0 0 10px;padding:16px 14px;box-shadow:inset 2.5px 0 0 var(--ol),-2.5px 0 0 var(--ol)}.log .ava{width:32px;height:32px;border-width:2px}
 /* สรุปรอบ: ป้ายสีประจำตัวคนละใบ */
 .rs{--amt:82px}
@@ -182,28 +164,75 @@ dialog{padding:0;background:linear-gradient(#FFF8E6,#FBE7BE) padding-box,var(--w
 /* จอเล็ก: คืนที่ให้โต๊ะกับข้อความนำทาง */
 @media (max-width:389px){.port .lead.my{padding-left:56px}.port .lead{gap:7px;padding-right:9px}.port .lead .pal{width:54px;height:54px;left:2px}.port .hint{font-size:14px;line-height:1.25;padding:3px 8px}.port .sortb{padding:0 7px;font-size:13px}.port .ring{width:36px;height:36px}.port .ring b{font-size:15px}}
 @media (max-width:350px){.port .lead.my{padding-left:9px}.port .lead .pal{display:none}.port .ring{width:32px;height:32px}.port .hint{font-size:13px}.port .sortb{white-space:normal;width:52px;line-height:1.15;min-height:36px}}
-@media (max-height:760px){.port .opps{padding-block:12px 6px}.port::before{margin:4px 5px 7px;border-width:7px}.port::after{margin:2px 3px 5px}.port .melds{margin:14px 15px 0;padding-bottom:8px;gap:5px}.port .own{padding:3px 6px 4px}.port .pile{margin:0 12px 19px;padding-block:6px}.port .dock{padding-top:11px}.port .hand{padding-top:15px;padding-bottom:5px}.port .acts{padding-bottom:11px;min-height:58px}.port .bar{min-height:46px}.port .bar .ib{width:35px;height:35px}}
-@media (max-height:600px){.port .seat .ava{width:42px;height:42px}.port .seat .cnt{left:22px;top:25px}.port .seat .nm,.port .seat .sc{line-height:17px;font-size:14px}.port .btn{min-height:42px}.port .hand{--cw:44px}}
-@media (max-width:620px){.land .dir{display:none}.land .hint{font-size:12.5px;padding-inline:7px}.land .sortb{padding:0 6px;font-size:12px}.land .lead{gap:6px}.land.table{grid-template-columns:126px minmax(0,1fr) 104px}}
+@media (max-height:760px){.port .dock{padding-top:11px}.port .hand{padding-top:15px;padding-bottom:5px}.port .bar{min-height:46px}.port .bar .ib{width:35px;height:35px}}
+@media (max-height:600px){.port .btn{min-height:42px}.port .hand{--cw:44px}}
+@media (max-width:620px){.land .dir{display:none}.land .hint{font-size:12.5px;padding-inline:7px}.land .sortb{padding:0 6px;font-size:12px}.land .lead{gap:6px}}
 .rs-cap .link{min-height:36px;padding:0 13px;border-radius:12px;text-decoration:none;color:#FFE9C4;text-shadow:none;background:linear-gradient(#5A2E18,#3A1A0D);box-shadow:0 0 0 2px var(--ol),inset 0 0 0 1.5px #C9853F;position:relative}.rs-cap .link::after{content:"";position:absolute;inset:-5px 0}
 .rs-board{scrollbar-color:#F6C04D transparent}
 @media (min-width:640px) and (max-width:859px) and (max-height:500px){.lobby.wait .hero{position:sticky;top:14px;align-self:start}}
-@media (max-width:760px){.table.land{grid-template-columns:120px minmax(0,1fr) 106px}.land .melds{--cw:29px;margin:15px 11px 0;gap:4px;column-gap:8px;padding-bottom:7px}.land .own{padding:3px 5px 4px;gap:5px}.land .own-nm{font-size:12px;padding:0 5px}.land .acts{padding-inline:6px 9px}.land .acts .btn{font-size:15px}.land .seat .nm,.land .seat .sc{font-size:14px}}
 @media (max-width:620px){.land .asw{display:none}.land .bar{padding-left:0}}
-/* จอคอม/แท็บเล็ตที่เตี้ย: ปุ่มไปอยู่ข้างไพ่ในมือ คืนความสูงให้กลางโต๊ะ */
-@media (max-height:779px){
-.table.wide{grid-template:"bar bar bar" 52px "left north right" auto "left pile right" minmax(auto,1fr) "left mine right" auto "dock dock acts" auto/minmax(150px,19%) minmax(0,1fr) minmax(170px,19%)}
-.table.wide.cut{grid-template-rows:auto auto minmax(auto,1fr) auto auto}
-.wide::before{border-width:9px;margin:11px 9px 6px;border-radius:24px}.wide::after{margin:8px 7px 4px;background-size:42px}
-.wide .north{padding-top:26px;padding-bottom:6px}.wide .mine-z{padding-block:12px 19px}.wide .left{padding-left:26px}.wide .right{padding-right:26px}.wide .left,.wide .right{padding-block:24px 18px;gap:12px}
-.mine-z .own{padding:4px 10px 6px}.zone{--cw:clamp(36px,min(3.2vw,6vh),46px)}.wide .pile{--cw:clamp(44px,min(4.6vw,8.6vh),64px);padding:9px 14px}
-.wide .acts{flex-direction:column;justify-content:center;gap:12px;padding:20px 20px 16px 14px;box-shadow:inset 0 2.5px 0 var(--ol),inset 0 5.5px 0 var(--gold),inset 0 7px 0 var(--ol)}.wide .acts .btn{flex:0 1 54px;min-height:44px;width:100%}.wide .acts .waitline{text-align:center}
-.wide .dock.mine+.acts{--gold:#FFE45C}.wide .hand{padding:16px 18px 9px}}
-@media (max-height:779px) and (min-width:1240px){.table.wide{grid-template:"bar bar bar log" 52px "left north right log" auto "left pile right log" minmax(auto,1fr) "left mine right log" auto "dock dock acts log" auto/minmax(150px,17%) minmax(0,1fr) minmax(170px,17%) 300px}}
-/* ป้ายเพื่อน: ที่แคบให้เวลานำ, เพื่อนหลุดให้บอกว่าหลุดก่อนเวลา */
-@media (max-width:1239px){.wide .seat:not(.off) .sc:has(.tl) .pt,.wide .seat .sc:has(.tl) .pips{display:none}}
-.table .seat.off .sc:has(.tl) .pt{display:inline}.table .seat.off .sc .tl{display:none}
 /* แถบเน็ตหลุดไม่จมใต้คานไม้, ปุ่มบนคานตอนจอนอนแตะง่ายขึ้น */
 .top .net{padding-top:10px}.land .bar .ib::after{content:"";position:absolute;inset:-6px}
 .seat.off .pips{display:none}
-@media (max-height:345px){.land .opps{padding-top:13px;gap:9px}.land .seat .ava{width:38px;height:38px}.land .seat .cnt{left:22px;top:15px;width:20px;height:25px;font-size:14px}.land .seat .nm,.land .seat .sc{line-height:16px;font-size:13px}.land .seat .nm{margin-top:3px}.land .seat>.drain{left:40px}}
+
+/* ---------- โต๊ะ 4 ส่วน: คนละช่อง เห็นครบทุกชุด ไม่ต้องเลื่อน ----------
+   ขนาดไพ่ในช่องและสัดส่วนช่อง share() ใน ui.js เป็นคนคิด */
+.table{gap:0}.base{grid-area:base;display:flex;min-width:0}.base .dock{flex:1}
+.board{--bw:8px;--co:22px;grid-area:board;border-width:var(--bw)!important;position:relative;display:grid;grid-template-areas:"tl tr" "pile pile" "bl br";min-height:0}
+.board::after{position:absolute;inset:calc(var(--bw)*-1 - 2px);z-index:2;background:var(--qa) 0 0/var(--co,28px) no-repeat,var(--qb) 100% 0/var(--co,28px) no-repeat,var(--qc) 0 100%/var(--co,28px) no-repeat,var(--qd) 100% 100%/var(--co,28px) no-repeat}
+.tl{grid-area:tl;border-radius:10px 0 0 0}.tr{grid-area:tr;border-radius:0 10px 0 0}.bl{grid-area:bl;border-radius:0 0 0 10px}.br{grid-area:br;border-radius:0 0 10px 0}
+.q{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column;background:color-mix(in srgb,var(--k),#14585F 42%)}
+.tl,.bl{box-shadow:1.5px 0 0 rgba(10,5,20,.45)}
+.q::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 22px rgba(5,12,30,.38)}
+.q.on{background:color-mix(in srgb,var(--k),#36B06C 62%)}.q.on::before{box-shadow:inset 0 0 0 3px #FFE45C,inset 0 0 26px 5px rgba(255,238,130,.62)}
+.q .own{flex:1;min-height:0;display:flex;flex-flow:row wrap;align-content:flex-start;align-items:flex-start;gap:8px 9px;padding:6px;border-radius:0;background:none;box-shadow:none;position:relative}
+.q .none{margin:auto;opacity:.75;font-weight:600}
+.q .meld{--step:min(var(--cw)*.6,(var(--in) - var(--cw))/max(1,var(--n) - 1));flex:none}.q .meld .card+.card{margin-left:calc(var(--step) - var(--cw))}
+.q .peek .meld,.q .peek.own .meld{--step:min(var(--cw)*.62,(var(--in) - var(--cw))/max(1,var(--n) - 1))}
+.q .meld.can,.q .meld.tap{position:relative;outline-offset:1px;outline-width:2.5px;animation:none}.q .meld.can::after,.q .meld.tap::after{content:"";position:absolute;inset:-5px}
+@media (prefers-reduced-motion:no-preference){.q .meld.can{animation:sets .7s ease-in-out infinite alternate}@keyframes sets{to{box-shadow:0 0 18px 7px rgba(255,228,92,.9)}}}
+/* ไพ่ครึ่งใบ: เห็นเลขกับดอกใหญ่ ใช้ที่น้อยลง */
+.peek .card{height:calc(var(--w)*1.2)}.peek .card .pip{display:none}.peek .card .ix{width:calc(var(--w)*.5);left:calc(var(--w)*.05);top:calc(var(--w)*.03);font-size:calc(var(--w)*.4);gap:0}.peek .card .ix b{font-size:calc(var(--w)*.54);line-height:1.05}.peek .card .ix .ten{font-size:calc(var(--w)*.44);line-height:1.29}
+.peek .card .mk{position:absolute;left:calc(var(--w)*.56);top:calc(var(--w)*.1);font-size:calc(var(--w)*.3)}.peek .card:not(:last-child) .mk{left:auto;right:-1px;top:auto;bottom:calc(var(--w)*-.1);font-size:calc(var(--w)*.26);display:none}
+.peek .card .by{height:5px}
+.pile{grid-area:pile;z-index:1;padding:11px 12px;--cw:44px;margin:5px 0}
+/* ป้ายผู้เล่น: แต้มกับเงินต้องเห็นตลอด เวลาไปอยู่บนรูปแทน */
+.seat .nm{display:flex;align-items:center;gap:3px;min-width:0}.seat .nm>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.seat .sc{display:flex;align-items:center;gap:7px;overflow:hidden}.seat .bt{color:#fff;font-size:.93em}.seat .pips{margin-left:auto;flex:none}
+.seat .tl{--sw:3px;position:absolute;z-index:3;left:-6px;top:-7px;min-width:27px;height:27px;padding:0 4px;border-radius:14px;display:grid;place-items:center;background:#7A2A9A;color:#fff;font:600 15px/1 var(--game);box-shadow:0 0 0 2px var(--ol),0 0 0 4px #FFE45C;font-variant-numeric:tabular-nums}
+[data-rush] .seat .tl{background:#E02B5C}
+.seat .gone-tag{position:absolute;z-index:3;left:4px;top:12px;width:42px;text-align:center;background:#E02B5C;color:#fff;font-weight:700;font-size:13px;line-height:20px;border-radius:6px;box-shadow:0 0 0 2px var(--ol)}.seat.off{opacity:1}.seat.off .ava{filter:grayscale(1) brightness(.6)}
+.tally+h3{margin-top:16px}.rate-n{margin:4px 0 0}
+.seat>.drain{left:44px;bottom:1px;height:3px}
+/* มือถือตั้ง */
+.table.port{grid-template:"bar" auto "board" minmax(0,1fr) "dock" minmax(0,auto) "acts" auto/minmax(0,1fr)}
+.port .base{display:contents}.port .board{margin:13px 5px 9px}
+.port .seat{flex:none;margin:9px 8px 1px 11px}.port .seat .ava{width:46px;height:46px}.port .seat .nm,.port .seat .sc{line-height:19px;font-size:14px}.port .seat .cnt{left:29px;top:20px;width:21px;height:26px;font-size:15px}
+.port .bl .seat,.port .br .seat{margin-top:9px}
+@media (max-height:760px){.port .board{margin:11px 4px 7px;--bw:7px}.port .pile{--cw:38px;padding-block:8px}.port .seat{margin-top:7px}.port .seat .ava{width:40px;height:40px}.port .seat .nm,.port .seat .sc{line-height:16px}.port .seat .cnt{left:24px;top:16px;width:19px;height:23px;font-size:14px}}
+@media (max-height:600px){.port .pile{--cw:32px;padding-block:6px}.port .seat{margin:5px 5px 0 8px}.port .seat .ava{width:34px;height:34px;border-width:2px}.port .seat .nm,.port .seat .sc{line-height:14px;font-size:12.5px;padding-left:9px}.port .seat .nm{margin-top:2px}.port .seat .sc{margin-bottom:2px}.port .seat .cnt{left:20px;top:13px;width:17px;height:21px;font-size:13px}.port .seat .tl{min-width:22px;height:22px;font-size:13px}.port .q .own{padding:5px 6px;gap:7px 9px}}
+/* มือถือนอน + จอใหญ่: ป้ายชื่ออยู่ข้างช่องของตัวเองแบบโต๊ะเกม */
+.table.land,.table.wide{grid-template:"bar bar bar" auto "sl board sr" minmax(0,1fr) "base base base" auto/var(--sw1,104px) minmax(0,1fr) var(--sw1,104px)}
+.side{display:grid;grid-template-rows:1fr 1fr;min-height:0;min-width:0;padding:14px 7px 6px;gap:6px}.sl{grid-area:sl}.sr{grid-area:sr}
+.side .seat{align-self:center;justify-self:center;width:100%;max-width:150px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto;justify-items:center}
+.side .seat .ava{grid-area:1/1;width:54px;height:54px}
+.side .seat .nm,.side .seat .sc{grid-column:1;width:100%;margin:0;padding:0 6px;justify-content:center;line-height:20px;font-size:14px}.side .seat .nm{grid-row:2;border-radius:8px 8px 0 0;margin-top:-5px;z-index:1}.side .seat .sc,.side .seat.on .sc{grid-row:3;border-radius:0 0 8px 8px}
+.side .seat .pips{margin-left:0}.side .seat .cnt{left:calc(50% + 15px);top:12px}.side .seat .tl{left:calc(50% - 38px);top:-4px}.side .seat .gone-tag{left:calc(50% - 21px)}
+.side .seat>.drain{left:3px;right:3px;bottom:1px}
+.land .board{margin:12px 0 7px}.land .pile{--cw:36px;padding-block:7px}
+.land .base .acts{flex:none;width:min(37%,300px);align-items:center;min-height:0;padding:14px 12px 8px 4px;gap:10px;background:var(--wood);box-shadow:inset 0 2.5px 0 var(--ol),inset 0 5.5px 0 var(--gold),inset 0 7px 0 var(--ol)}.land .base:has(.dock.mine){--gold:#FFE45C}
+.land .acts .btn{min-height:48px;font-size:16px;white-space:normal;line-height:1.12;padding-inline:5px}
+.land .hand{padding:15px 10px 6px 12px}.land .chips{max-height:76px;padding-left:10px}
+@media (max-height:345px){.side{padding-top:11px;gap:2px}.side .seat .ava{width:40px;height:40px}.side .seat .cnt{left:calc(50% + 9px);top:6px;width:20px;height:25px;font-size:14px}.side .seat .nm,.side .seat .sc{line-height:16px;font-size:13px}.land .pile{--cw:32px;padding-block:5px;margin-block:5px}.land .hand{--cw:42px}.land .board{margin:11px 0 5px}}
+@media (max-width:760px){.table.land{--sw1:88px}.land .side .seat .sc{gap:4px;padding:0 3px;font-size:12.5px;letter-spacing:-.02em}.side{padding-inline:5px}.land .acts .btn{font-size:15px}.land .base .acts{gap:8px;padding-right:9px}}
+.wide .bar{min-height:52px}.table.wide{--sw1:clamp(132px,13vw,190px)}.wide .board{margin:16px 0 10px;--bw:13px;--co:38px}
+.wide .side{padding:18px 12px 8px}.wide .side .seat{max-width:170px}.wide .side .seat .ava{width:clamp(64px,11vh,104px);height:clamp(64px,11vh,104px);border-width:4px;border-radius:18px}.wide .side .seat .nm{font-size:16px;line-height:25px}.wide .side .seat .sc{font-size:17px;line-height:26px}
+.wide .side .seat .cnt{left:calc(50% + clamp(18px,3.6vh,36px));top:calc(clamp(64px,11vh,104px) - 48px);width:29px;height:37px;font-size:19px}.wide .side .seat .tl{left:calc(50% - clamp(42px,6.6vh,62px));min-width:34px;height:34px;font-size:18px;border-radius:17px}.wide .side .seat .gone-tag{left:calc(50% - 24px);top:32%;width:48px;font-size:15px}
+.wide .q .own{gap:8px 9px}.wide .q .none{font-size:16px}
+.wide .pile{--cw:clamp(44px,min(5vw,8.2vh),72px);padding:12px 16px;margin:6px 0;gap:20px;border-radius:0}
+.wide .base{flex-direction:column}.wide .base .acts{padding-bottom:18px;justify-content:center;min-height:72px}.wide .base .acts .btn{flex:0 1 210px;min-height:52px}
+@media (max-height:779px){.wide .base{flex-direction:row}.wide .base .acts{flex:none;width:min(22%,250px);flex-direction:column;justify-content:center;gap:12px;padding:20px 20px 16px 14px;box-shadow:inset 0 2.5px 0 var(--ol),inset 0 5.5px 0 var(--gold),inset 0 7px 0 var(--ol)}.wide .base .acts .btn{flex:0 1 54px;min-height:44px;width:100%}.wide .hand{--cw:clamp(58px,min(6vw,10.4vh),76px);padding:14px 18px 9px}.wide .board{margin:13px 0 7px;--bw:10px;--co:32px}.wide .base:has(.dock.mine){--gold:#FFE45C}}
+@media (min-width:1240px){.table.wide{grid-template:"bar bar bar log" auto "sl board sr log" minmax(0,1fr) "base base base log" auto/var(--sw1) minmax(0,1fr) var(--sw1) 300px}}
+@media (max-width:340px){.score-b small{display:inline}.bar .dir{display:none}}
+.tally th,.tally td{white-space:nowrap}.tally tbody th{white-space:normal}.log .tally td{font-size:16px;padding-left:6px}
+@media (max-width:620px){.land .chip:not(.sp){display:none}.land .chips:not(:has(.sp)){display:none}}
