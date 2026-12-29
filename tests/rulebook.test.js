@@ -57,6 +57,12 @@ test('ตัวเลขแต้มที่เขียนในภาพ ต�
   assert.deepEqual([lossTiers, k.dark, k.color, k.darkColor], [[-1, -2, -3], 2, 2, 4]);
 });
 
+test('ภาพน็อคครบมืออย่างน้อย 8 ใบ (ลง 7 + ใบปิด)', () => {
+  const f = { card: (x) => `<c ${x.id}>`, back: '' };
+  const count = (tab, title) => rulebook(tab, f).split('<h3>').find((x) => x.startsWith(`${title}</h3>`)).match(/<c /g).length;
+  assert.deepEqual([count('start', 'เป้าหมาย'), count('knock', 'น็อคมืด'), count('knock', 'น็อคสี')], [8, 8, 8]);
+});
+
 test('ทุกหมวดวาดได้ มีภาพไพ่ และหมวดที่ไม่รู้จักกลับหน้าแรก', () => {
   const f = { card: (x, o) => `<c ${x.id} ${o.cls}>`, back: '<b>' };
   for (const [k] of TABS) {

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { momentOf, MOMENT_ART, artOf } from '../client/js/moment.js';
+import { momentOf, createMoment, MOMENT_ART, artOf } from '../client/js/moment.js';
 import * as rm from '../server/room/roomManager.js';
 import { botMove } from '../server/game/bot.js';
 import { buildDeck, shuffle } from '../server/game/deck.js';
@@ -37,6 +37,26 @@ test('น็อค: ภาพเป็นคนชนะกับใบปิด
   assert.deepEqual([m.kind, m.id, m.title, m.sub], ['slam', 'p2', 'น็อคมืด!', 'โต้งชนะรอบนี้ คูณ 2']);
   assert.deepEqual(m.cards.map((x) => [x.card.id, x.tag]), [['SQ', 'ใบปิดพิเศษ +3']]);
   assert.deepEqual(m.chips.map((x) => [x.id, x.text, x.amount]), [['p2', '', 12], ['p1', '', -4], ['p4', 'อมสเปโต', -3]]);
+});
+
+test('กองหมดแต้มเท่ากัน: บอกว่าระบบสุ่ม ไม่ใช่แต้มมากสุด', () => {
+  const e = { type: 'STOCK_OUT', by: 'p2', deltas: ds({ p2: 6, p1: -1 }) };
+  const sub = (net) => momentOf([e], { winnerId: 'p2', rows: [{ playerId: 'p2', net: 20 }, { playerId: 'p1', net }] }, 'p1', nameOf).sub;
+  assert.equal(sub(20), 'แต้มเท่ากัน ระบบสุ่มให้โต้งชนะ');
+  assert.equal(sub(15), 'โต้งแต้มมากสุด ชนะรอบนี้');
+});
+
+test('แตะซ้ำหรือกด Enter ค้างตอนน็อค ไม่ปิดโมเมนต์ที่เพิ่งขึ้น', () => {
+  const on = {}; const old = globalThis.addEventListener; globalThis.addEventListener = (k, f) => { on[k] = f; };
+  try {
+    let now = 1000; let ended = 0; const el = { hidden: true, classList: { contains: () => false }, addEventListener: (k, f) => { on[k] = f; } };
+    const key = (repeat) => { let stopped = false; on.keydown({ key: 'Enter', repeat, preventDefault: () => { stopped = true; } }); return stopped; };
+    const m = createMoment(el, () => now); const show = () => m.show('', 'slam', 60000, () => { ended += 1; });
+    show(); now += 200; on.click(); assert.equal(key(false), true); assert.deepEqual([m.on, ended], [true, 0]);
+    now += 600; key(true); assert.equal(m.on, true); // กดค้าง
+    on.click(); assert.deepEqual([m.on, ended], [false, 1]);
+    show(); now += 500; key(false); assert.deepEqual([m.on, ended], [false, 2]);
+  } finally { globalThis.addEventListener = old; }
 });
 
 test('โชว์สเปโต: 2♣ กับ Q♠ และไม่บังการเล่น', () => {

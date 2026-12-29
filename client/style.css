@@ -42,7 +42,7 @@ ul,ol{list-style:none;padding:0}
 .card.speto{background:#FFE9A8}
 .card .by{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--c);border-radius:0 0 4px 4px}
 .back{display:block;border-radius:5px;background:#D92B78 repeating-linear-gradient(45deg,rgba(255,255,255,.3) 0 2px,transparent 2px 7px);border:2px solid #fff}
-.minis{display:inline-flex;--cw:34px;vertical-align:middle}.minis .card+.card{margin-left:-12px}.minis .hot{box-shadow:0 0 0 3px var(--tur);z-index:1}
+.minis{display:inline-flex;--cw:34px;vertical-align:middle}.minis .card+.card{margin-left:-12px}.minis .hot{box-shadow:0 0 0 3px var(--tur);z-index:1}.minis .hot+.card{margin-left:4px}
 /* ใบที่ถูกซ้อนโชว์แค่เลขกับดอกมุมซ้าย จะได้ไม่รก */
 .meld .card:not(:last-child) .pip,.tight .card:not(:last-child) .pip{display:none}
 /* ล็อบบี้ / ห้องรอ */

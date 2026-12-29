@@ -25,7 +25,8 @@ export function momentOf(events, s, you, nameOf) {
   const bonus = events.find((x) => x.type === 'CLOSE_CARD');
   const shutTag = bonus ? `ใบปิดพิเศษ ${sign(got(bonus, bonus.by))}` : 'ใบปิด';
   const chips = (...ids) => [...new Set(ids)].map((id) => chip(id)).filter((c) => c.amount).concat(more);
-  if (e.type === 'STOCK_OUT') return { kind: 'cheer', id: win, title: 'กองหมด!', sub: `${nameOf(win)}แต้มมากสุด ชนะรอบนี้`, cards: [], chips: chips(win, you), ms: 2400 };
+  const top = s?.rows.find((x) => x.playerId === win); const even = s?.rows.filter((x) => x !== top && top?.net != null && x.net === top.net) ?? [];
+  if (e.type === 'STOCK_OUT') return { kind: 'cheer', id: win, title: 'กองหมด!', sub: even.length ? `แต้มเท่ากัน ระบบสุ่มให้${nameOf(win)}ชนะ` : `${nameOf(win)}แต้มมากสุด ชนะรอบนี้`, cards: [], chips: chips(win, you), ms: 2400 };
   const r = e.type === 'KNOCK_NGOH' && s?.recap?.find((x) => x.type === 'KNOCK_NGOH');
   if (r) {
     return { kind: 'fool', id: r.from, title: `${/^โง่มืด/.test(e.note) ? 'โง่มืด' : 'โง่'}!`, sub: `${nameOf(r.from)}ทิ้งให้${nameOf(r.picker)}เกิดแล้ว${knockName(e.note)}`, cards: [{ card: r.card, tag: 'ใบที่ทิ้ง' }, { card: r.closeCard, tag: shutTag }], chips: chips(r.from, r.picker), ms: 3200 };
@@ -41,16 +42,18 @@ export function preloadMoments(Img = globalThis.Image) {
   return kept;
 }
 
-export function createMoment(el) {
-  let timer = 0; let done = null;
+const GRACE = 400; // แตะปุ่มน็อคซ้ำหรือกด Enter ค้าง ต้องไม่ปิดโมเมนต์ที่เพิ่งขึ้น
+export function createMoment(el, clock = () => performance.now()) {
+  let timer = 0; let done = null; let born = 0;
+  const early = () => clock() - born < GRACE;
   const close = () => { clearTimeout(timer); el.className = ''; el.hidden = true; el.innerHTML = ''; };
   const finish = () => { const f = done; done = null; close(); f?.(); };
-  el.addEventListener('click', finish);
+  el.addEventListener('click', () => { if (!early()) finish(); });
   // โชว์สเปโตขึ้นระหว่างเล่น: ไม่กินการแตะ แตะตรงไหนก็หายแล้วเล่นต่อได้เลย
-  addEventListener('pointerdown', () => { if (!el.hidden && el.classList.contains('live')) finish(); }, true);
-  addEventListener('keydown', (e) => { if (!el.hidden && ['Escape', 'Enter', ' '].includes(e.key)) { e.preventDefault(); finish(); } }, true);
+  addEventListener('pointerdown', () => { if (!el.hidden && el.classList.contains('live') && !early()) finish(); }, true);
+  addEventListener('keydown', (e) => { if (!el.hidden && ['Escape', 'Enter', ' '].includes(e.key)) { e.preventDefault(); if (!early() && !e.repeat) finish(); } }, true);
   return {
-    show(html, cls, ms, then) { done = null; close(); done = then ?? null; el.innerHTML = html; el.className = `on ${cls}`; el.hidden = false; timer = setTimeout(finish, ms); },
+    show(html, cls, ms, then) { done = null; close(); done = then ?? null; el.innerHTML = html; el.className = `on ${cls}`; el.hidden = false; born = clock(); timer = setTimeout(finish, ms); },
     hide() { done = null; close(); },
     get on() { return !el.hidden; },
   };

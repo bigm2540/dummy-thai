@@ -518,7 +518,7 @@ const DO = {
   discard: () => act('DISCARD', { cardId: selected()[0].id }), knock: () => act('KNOCK', { faceDownCardId: view.round.yourHand[0].id }),
   sort: () => { sort = { set: 'suit', suit: 'rank', rank: prefs.assist ? 'set' : 'suit', own: prefs.assist ? 'set' : 'suit' }[sortNow()]; draw(); },
   menu: menuSheet, rules: () => rulesSheet(), rtab: (t) => { rulesSheet(t.dataset.rt); $(`[data-rt=${t.dataset.rt}]`, sheet)?.focus({ preventScroll: true }); sheet.scrollTop = 0; }, close: closeSheet, score: () => openSheet('แต้มในวง', scoreHtml(), 'tallys'),
-  start: () => send('room:start'), next: () => { reset(); send('round:next'); }, ready: () => send('round:ready'), end: () => send('room:close'), again: () => { reset(); send('room:newMatch'); },
+  start: () => send('room:start'), next: (t) => { t.disabled = true; reset(); send('round:next').then((ok) => { if (!ok) t.disabled = false; }); }, ready: () => send('round:ready'), end: () => send('room:close'), again: () => { reset(); send('room:newMatch'); },
   askend: () => openSheet('จบแมตช์ตอนนี้?', `<p>แต้มของรอบที่กำลังเล่นอยู่จะไม่ถูกนับ ${money() ? 'คิดเงิน' : 'สรุปแต้ม'}จากรอบที่จบแล้วเท่านั้น</p><div class="stack"><button class="btn risk" data-do="endnow">จบแมตช์</button><button class="btn" data-do="close">เล่นต่อ</button></div>`),
   endnow: () => { closeSheet(); send('room:close'); },
   addbot: () => send('bot:add', { level: 'mid' }), delbot: (t) => send('bot:remove', { id: t.dataset.who }),
@@ -709,7 +709,7 @@ Net.on('room:update', (v) => {
     const fresh = wasTable ? r.events.slice(seen) : []; seen = r.events.length;
     const big = momentOf(fresh, v.lastSummary, v.you, nameOf); const ended = v.awaitingNextRound && wasTable && !reveal;
     const toSummary = () => { reveal = 'done'; if (view?.awaitingNextRound) draw(); };
-    if (ended) reveal = 'on';
+    if (ended) { reveal = 'on'; if (!sheet.classList.contains('peergone')) closeSheet(); } // แผ่นที่เปิดค้างจะบังโมเมนต์
     if (big) bigMoment(big, ended ? toSummary : null);
     fresh.filter((e) => !big || (big.live && e.type !== 'SHOW_SPETO')).forEach(flash);
     if (!big && ended) revealTimer = setTimeout(toSummary, 1500);
