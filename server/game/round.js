@@ -110,6 +110,7 @@ export function drawStock(s, pid) {
 // ผ่านตาสุดท้าย (ไม่น็อค) → จบรอบทันที จัดอันดับแต้มสุทธิ
 export function passTurn(s, pid, rng = Math.random) {
   requireTurn(s, pid);
+  requirePhase(s, 'DRAW'); // เกิดจากกองแล้วต้องเล่นต่อหรือย้อน ผ่านไม่ได้ (ตรงกับ allowedActions)
   s.playerStates[pid].hasPlayed = true;
   if (!s.lastTurn) throw new Error('ผ่านตาได้เฉพาะตาสุดท้าย (กองจั่วหมด)');
   endRoundStockOut(s, rng);

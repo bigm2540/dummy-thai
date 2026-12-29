@@ -270,3 +270,6 @@ dialog{padding:0;background:linear-gradient(#FFF8E6,#FBE7BE) padding-box,var(--w
 .btn.undo:hover:not(:disabled){background:#fff}.btn.undo .ico{width:19px;height:19px;flex:none}
 .btn.undo i{font-style:normal;position:absolute;right:-5px;top:-7px;min-width:20px;height:20px;border-radius:10px;display:grid;place-items:center;font-size:13px;line-height:1;background:#B3164F;color:#fff;box-shadow:0 0 0 2px var(--ol)}
 @media (max-width:760px){.land .acts .btn.undo{flex:none;width:46px;padding:0}.land .btn.undo span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.land .btn.undo .ico{width:23px;height:23px}}
+/* ปุ่มที่ย้อนไม่ได้เพิ่งสลับมาอยู่ใต้นิ้ว: หรี่ไว้จนพ้นช่วงแตะเบิ้ล */
+.acts .btn.wait{opacity:.5}
+#flash.play{flex-wrap:wrap;justify-content:center;gap:2px 12px;white-space:normal;text-align:center;width:max-content}#flash.play small{flex-basis:100%;font-size:15px;font-weight:700}

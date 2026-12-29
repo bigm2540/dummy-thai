@@ -4,7 +4,8 @@ import { createNet } from './socket.js';
 import { esc } from './esc.js';
 import { goneState, hostNotice } from './peers.js';
 import { createSound } from './sound.js';
-import { cues, isTurn, newEvents, justLaid } from './cues.js';
+import { cues, isTurn, newEvents, justLaid, foldOwn } from './cues.js';
+import { createTapGuard } from './taps.js';
 import { knockName, sign, flat, isFool, tierOf, isShut, heroText, whyRank, recapItems } from './summary.js';
 import { createBubbles, emoteButtons, EMOTE_GAP_MS } from './chatter.js';
 import { createInstaller, INSTALL_HELP } from './install.js';
@@ -275,9 +276,16 @@ function pickSolo() {
   if (o) act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); else toast('ไพ่ที่เลือกยังลงเป็นตองหรือเรียงไม่ได้');
 }
 
+// ปุ่มเพิ่งสลับที่: หรี่ปุ่มที่ย้อนไม่ได้ไว้ครู่หนึ่ง แตะเบิ้ลจะได้ไม่เผลอจั่ว จบรอบ หรือน็อค
+const guard = createTapGuard(); let holdTimer = 0;
+function unhold() { clearTimeout(holdTimer); if (guard.left() > 0) holdTimer = setTimeout(unhold, guard.left() + 5); else $$('.acts .wait').forEach((b) => b.classList.remove('wait')); }
+// จอที่ยังไม่ได้วาดใหม่ (นิ้วกดค้างอยู่) อาจโชว์ปุ่มที่ใช้ไม่ได้แล้ว จึงเช็กกับสถานะล่าสุดก่อนเสมอ
+function live(name) { const b = view?.round && plan().btns.find(([d]) => d === name); return !!b && !b[3] && guard.tap(name); }
+
 function table() {
   const first = screen !== 'table'; const before = first ? null : snap(); const m = mode();
   const x = plan(); const { r, mine, picks, cans } = x;
+  guard.seen(x.btns.map(([d]) => d));
   const ids = r.playerIds; const at = ids.indexOf(view.you); const pid = (k) => ids[(at + k + 4) % 4];
   const hot = new Set(prefs.assist ? picks.map((o) => o.i) : []); const low = r.stockCount <= 4;
   const chipsAt = $('.chips')?.scrollTop || 0; const focusKey = document.activeElement?.dataset?.k;
@@ -296,14 +304,14 @@ function table() {
     ...(x.speto ? ['<button type="button" class="chip sp" data-do="speto">โชว์สเปโตครบ 2 ใบ +6</button>'] : [])].join('');
   const dock = `<section class="dock${mine ? ' mine' : ''}" aria-label="ไพ่ในมือ">${mine && clock ? '<i class="drain"></i>' : ''}${m === 'land' ? '' : lead}
     ${chips ? `<div class="chips">${chips}</div>` : ''}<div class="hand" data-fit="hand">${hand().map((c) => card(c, { tag: 'button', cls: `${sel.has(c.id) ? 'sel' : ''}${auto === c.id ? ' auto' : ''}`, attr: `data-hand="${c.id}" data-k="h${c.id}" aria-pressed="${sel.has(c.id)}"` })).join('')}</div></section>
-    <section class="acts" aria-label="คำสั่ง">${x.btns.map(([d, t, c, off]) => `<button type="button" class="btn ${c}" data-do="${d}" data-k="a${d}" ${off ? 'disabled' : ''}>${t}</button>`).join('') || `<p class="waitline">รอตาคุณ</p>`}</section>`;
+    <section class="acts" aria-label="คำสั่ง">${x.btns.map(([d, t, c, off]) => `<button type="button" class="btn ${c}${!off && guard.holds(d) ? ' wait' : ''}" data-do="${d}" data-k="a${d}" ${off ? 'disabled' : ''}>${t}</button>`).join('') || `<p class="waitline">รอตาคุณ</p>`}</section>`;
   // โต๊ะ 4 ส่วน: เราอยู่ขวาล่างเสมอ คนถัดไปไล่ทวนเข็ม · จอตั้งป้ายชื่ออยู่ในช่อง จอนอนกับจอใหญ่ป้ายอยู่ข้างช่องของตัวเอง
   const q = (k, c) => `<section class="q ${c} ${tint(pid(k))}${ids[r.currentSeat] === pid(k) && r.status === 'PLAYING' ? ' on' : ''}" aria-label="ชุดของ${k ? nameOf(pid(k)) : 'คุณ'}">${m === 'port' ? seat(pid(k)) : ''}${owned(pid(k), cans)}</section>`;
   const side = (c, a, b) => (m === 'port' ? '' : `<section class="side ${c}">${seat(pid(a))}${seat(pid(b))}</section>`);
   const mid = `${side('sl', 2, 3)}<section class="board">${q(2, 'tl')}${q(1, 'tr')}${pile}${q(3, 'bl')}${q(0, 'br')}</section>${side('sr', 1, 0)}`;
   const top = offline ? `<div class="top">${bar}<p class="net" role="status">เน็ตหลุด กำลังต่อใหม่</p></div>` : bar;
   app.innerHTML = `<main class="table mat ${m}${first ? ' enter' : ''}${offline ? ' cut' : ''}">${top}${mid}<div class="base">${dock}</div>${m === 'wide' && innerWidth >= 1240 ? `<aside class="log paper">${scoreHtml()}</aside>` : ''}</main>`;
-  screen = 'table'; fit(); const ch = $('.chips'); if (ch) ch.scrollTop = chipsAt;
+  unhold(); screen = 'table'; fit(); const ch = $('.chips'); if (ch) ch.scrollTop = chipsAt;
   if (focusKey) $(`[data-k="${focusKey}"]`)?.focus({ preventScroll: true });
   if (before) fly(before);
 }
@@ -384,17 +392,22 @@ function fly(b) {
 }
 
 // ---------- ป้ายแต้ม ----------
-const flashQ = []; let flashing = false;
+const flashQ = []; let flashing = false; let flashNow = null;
 function flash(e) { flashQ.push(e); if (!flashing) nextFlash(); }
 // เพื่อนจัดไพ่เงียบๆ แล้วเปิดทีเดียวตอนจบตา จึงสรุปให้ว่าลงอะไรไป และไฮไลต์ใบใหม่บนโต๊ะสักพัก
 const kindOf = (m) => (isValidSet(meldCards(m)) ? 'ตอง' : 'เรียง');
 const playText = (sets, lay) => [sets.length === 1 ? `เกิด${kindOf(sets[0])}` : sets.length ? `เกิด ${sets.length} ชุด` : '', lay ? `ฝาก ${lay} ใบ` : ''].filter(Boolean).join(' ');
 const fresh = new Set(); let shineTimer = 0;
 function shine(ids) { fresh.clear(); ids.forEach((id) => fresh.add(id)); clearTimeout(shineTimer); shineTimer = setTimeout(() => { fresh.clear(); if (screen === 'table') refresh(); }, 6000); }
+// ย้อนแล้วแต้มกลับ ป้ายของก้าวนั้นต้องหายตาม
+function dropFlash(events) {
+  const has = new Set(events.map((e) => JSON.stringify(e))); const dead = (e) => !e.play && !has.has(JSON.stringify(e));
+  flashQ.splice(0, flashQ.length, ...flashQ.filter((e) => !dead(e))); if (flashNow && dead(flashNow)) $('#flash').classList.remove('on');
+}
 function nextFlash() {
-  const e = flashQ.shift(); const el = $('#flash'); if (!e || !view?.round) { flashing = false; el.className = ''; return; }
-  flashing = true; const gone = () => { el.className = ''; setTimeout(nextFlash, 160); };
-  if (e.play) { const { by, sets, lay } = e.play; el.innerHTML = `<b>${nameOf(by)} ${playText(sets, lay)}</b>`; el.className = `on ${tint(by)}`; setTimeout(gone, flashQ.length ? 1400 : 1900); return; }
+  const e = flashQ.shift(); flashNow = e ?? null; const el = $('#flash'); if (!e || !view?.round) { flashing = false; el.classList.remove('on'); return; }
+  flashing = true; const gone = () => { el.classList.remove('on'); setTimeout(nextFlash, 160); };
+  if (e.play) { const { by, sets, lay, own, total, mine } = e.play; el.innerHTML = `<b>${nameOf(by)} ${playText(sets, lay)}</b>${total ? `<span class="${tone(total)}">${sign(total)}</span>` : ''}${mine ? `<em>คุณ ${sign(mine)}</em>` : ''}${own.length ? `<small>${own.map((q) => esc(evName(q))).join(' · ')}</small>` : ''}`; el.className = `on play ${tint(by)}`; setTimeout(gone, own.length ? 2400 : flashQ.length ? 1400 : 1900); return; }
   const d = deltas(e); const main = d.find((q) => q.id === e.by) || d[0]; const me = d.find((q) => q.id === view.you && q.id !== main.id);
   el.innerHTML = `<b>${nameOf(e.by)} ${esc(evName(e))}</b><span class="${tone(main.amount)}">${sign(main.amount)}</span>${me?.amount ? `<em>คุณ ${lossOf(e, me.id)}${sign(me.amount)}</em>` : ''}`;
   el.className = `on ${tint(e.by)}`; setTimeout(gone, flashQ.length > 1 ? 1100 : 1900);
@@ -403,7 +416,7 @@ function nextFlash() {
 // ---------- โมเมนต์ใหญ่ (จบรอบ / โชว์สเปโต 2 ใบ) ----------
 const moment = createMoment($('#moment'));
 function bigMoment(m, then) {
-  flashQ.length = 0; $('#flash').className = ''; // ไม่ให้แถบแต้มซ้อนกับภาพใหญ่
+  flashQ.length = 0; $('#flash').classList.remove('on'); // ไม่ให้แถบแต้มซ้อนกับภาพใหญ่
   const t = tint(m.id); const long = m.title.length > 7;
   moment.show(`<i class="mo-r" aria-hidden="true"></i><div class="mo-in"><h2 class="mo-t${long ? ' long' : ''}">${m.title}</h2><div class="mo-g"><img src="${artOf(m.kind, t)}" alt="">${m.cards.length ? `<div class="mo-c">${m.cards.map((c) => `<figure>${card(c.card)}${c.tag ? `<figcaption>${c.tag}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}</div>
     <div class="mo-x"><p>${m.sub}</p>${m.chips.length ? `<ul>${m.chips.map((c) => `<li class="${tint(c.id)}">${ava(c.id)}<span>${nameOf(c.id)}${c.text ? ` ${c.text}` : ''}</span><b class="${tone(c.amount)}">${sign(c.amount)}</b></li>`).join('')}</ul>` : ''}</div></div>${m.live ? '' : '<span class="mo-k">แตะเพื่อดูแต้ม</span>'}`, `${m.kind} ${t}${m.live ? ' live' : ''}`, m.ms, then);
@@ -553,7 +566,7 @@ const DO = {
 };
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-do],[data-tab],[data-hand],[data-dig],button[data-mid],[data-grp],[data-opt],[data-lay]'); if (!t || t.disabled) return; const d = t.dataset;
-  if (d.do) DO[d.do](t); else if (d.tab) { form.tab = d.tab; lobby(); $(`[data-tab="${d.tab}"]`).focus(); }
+  if (d.do) { if (!t.closest('.acts') || live(d.do)) DO[d.do](t); } else if (d.tab) { form.tab = d.tab; lobby(); $(`[data-tab="${d.tab}"]`).focus(); }
   else if (d.hand) { if (drag.just) return; sel.has(d.hand) ? sel.delete(d.hand) : sel.add(d.hand); sfx('tap'); draw(); }
   else if (d.dig) { const r = view.round; if (r.playerIds[r.currentSeat] !== view.you) toast('รอถึงตาคุณก่อน'); else if (r.phase !== 'DRAW') toast('เกิดจากกองได้ก่อนจั่วเท่านั้น'); else if (prefs.assist) pickSheet(+d.dig); else { const { id } = r.discard[+d.dig]; sel.has(id) ? sel.delete(id) : sel.add(id); draw(); } }
   else if (d.opt) { const o = pickOptions(view.round)[+d.opt]; act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); }
@@ -725,8 +738,11 @@ Net.on('room:update', (v) => {
     const toSummary = () => { reveal = 'done'; if (view?.awaitingNextRound) draw(); };
     if (ended) { reveal = 'on'; if (!sheet.classList.contains('peergone')) closeSheet(); } // แผ่นที่เปิดค้างจะบังโมเมนต์
     if (big) bigMoment(big, ended ? toSummary : null);
-    if (laid?.done && !big) flash({ play: laid });
-    news.filter((e) => !big || (big.live && e.type !== 'SHOW_SPETO')).forEach(flash);
+    if (prev?.round?.draft && r.events.length < prev.round.events.length) dropFlash(r.events);
+    // เพื่อนเปิดไพ่ทีเดียวหลายก้าว: แต้มของเจ้าตัวรวมเป็นป้ายเดียว ไม่ต่อคิวบังโต๊ะ
+    const sum = foldOwn(laid?.done && !big ? news : [], laid?.by, v.you); const rest = news.filter((e) => !sum.own.includes(e));
+    if (laid?.done && !big) flash({ play: { ...laid, ...sum } });
+    rest.filter((e) => !big || (big.live && e.type !== 'SHOW_SPETO')).forEach(flash);
     if (!big && ended) revealTimer = setTimeout(toSummary, 1500);
     preloadMoments();
   }

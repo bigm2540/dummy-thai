@@ -161,3 +161,10 @@ test('สุ่มลงสุ่มย้อน 150 รอบ: เพื่อ�
   }
   assert.ok(undone > 300 && drafts > 600, `${undone} / ${drafts}`);
 });
+
+test('ตาสุดท้าย เกิดจากกองแล้วผ่านไม่ได้ ต้องเล่นต่อหรือย้อนก่อน', () => {
+  const g = setup(); g.r.lastTurn = true; g.r.stock = [];
+  g.do(0, 'PICK_DISCARD', PICK); throws(() => g.do(0, 'PASS'), /ทำตอนนี้ไม่ได้/);
+  assert.equal(g.room.round.status, 'PLAYING'); assert.equal(g.room.draft.moves.length, 1);
+  g.do(0, 'UNDO'); g.do(0, 'PASS'); assert.equal(g.room.round.status, 'ENDED');
+});

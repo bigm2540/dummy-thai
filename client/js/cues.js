@@ -18,6 +18,13 @@ export function justLaid(o, r, you) {
   return { by, ids: all.map((x) => x.id), sets: r.melds.filter((m) => !old.has(m.id) && m.ownerId === by), lay: all.filter((x) => old.has(x.m.id)).length, done: r.turnNo !== o.turnNo };
 }
 
+// แยกโบนัสที่เจ้าตัวได้จากการลงไพ่ในตานั้น ออกจากเรื่องที่ต้องบอกแยก (ปี้ ทิ้งเต็ม น็อค ฯลฯ) · mine = ผลต่อเรา
+const BONUS = new Set(['HEAD_MELD', 'SPETO_MELD', 'SPETO_LAYOFF_SELF', 'SPETO_LAYOFF_OTHER']);
+export function foldOwn(news, by, you) {
+  const own = news.filter((e) => e.by === by && BONUS.has(e.type)); const sum = (id) => own.reduce((s, e) => s + deltaOf(e, id), 0);
+  return { own, rest: news.filter((e) => !own.includes(e)), total: sum(by), mine: sum(you) };
+}
+
 export function cues(prev, v) {
   if (!prev || prev.code !== v.code) return [];
   if (v.status === 'WAITING') return prev.status === 'WAITING' && v.players.some((p) => !prev.players.some((q) => q.id === p.id)) ? [['join', 0]] : [];

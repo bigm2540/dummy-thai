@@ -1,0 +1,33 @@
+// กันแตะเบิ้ล: แตะ "ย้อน" หรือ "เกิด" รัวแค่ไหนก็ต้องไม่จั่ว ไม่จบรอบ ไม่น็อค
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createTapGuard, SWAP_MS } from '../client/js/taps.js';
+import { foldOwn } from '../client/js/cues.js';
+
+const mk = () => { let t = 1000; const g = createTapGuard(() => t); return { g, go: (ms) => { t += ms; } }; };
+const DRAFT = ['undo', 'meld', 'layoff', 'discard'];
+
+for (const final of ['draw', 'pass']) test(`ย้อนก้าวสุดท้ายแล้วแตะรัวต่อ ไม่โดน ${final} จนกว่าจะหยุดแตะ`, () => {
+  const { g, go } = mk(); g.seen([final, 'pick']); g.tap('pick'); g.seen(DRAFT); go(SWAP_MS);
+  assert.equal(g.tap('undo'), true); g.seen([final, 'pick']);
+  for (let i = 0; i < 30; i++) { go(i % 2 ? 120 : 700); assert.equal(g.tap(final), false, `ครั้งที่ ${i}`); g.seen([final, 'pick']); }
+  go(SWAP_MS); assert.equal(g.tap(final), true);
+});
+test('ย้อนรัวหลายก้าวไม่สะดุด', () => {
+  const { g, go } = mk(); g.seen(DRAFT);
+  for (let i = 0; i < 4; i++) { assert.equal(g.tap('undo'), true); g.seen(i === 1 ? ['undo', 'meld'] : DRAFT); go(100); }
+});
+test('แตะเกิดซ้ำแล้วเหลือใบเดียว ไม่โดนน็อคหรือย้อน', () => {
+  const { g, go } = mk(); g.seen(DRAFT); go(SWAP_MS); g.tap('meld'); g.seen(['undo', 'knock']); go(150);
+  assert.equal(g.tap('knock'), false); go(150); assert.equal(g.tap('undo'), false); go(SWAP_MS); assert.equal(g.tap('knock'), true);
+});
+test('คนเล่นเร็วไม่สะดุด: ถึงตาแล้วจั่วได้ทันที และจั่วแล้วทิ้งได้ทันที', () => {
+  const { g, go } = mk(); g.seen(['draw', 'pick']); g.tap('draw'); g.seen(['meld', 'layoff', 'discard']); go(50); assert.equal(g.tap('discard'), true);
+  g.seen([]); go(100); g.seen(['draw', 'pick']); assert.equal(g.tap('draw'), true);
+});
+test('รวมโบนัสของคนที่เพิ่งลงเป็นป้ายเดียว พร้อมผลต่อเรา แต่ปี้กับทิ้งเต็มยังแยกป้าย', () => {
+  const pay = (p, q) => [{ id: 'p', amount: p }, { id: 'me', amount: q }];
+  const a = { type: 'HEAD_MELD', by: 'p', deltas: pay(9, -3) }; const b = { type: 'SPETO_LAYOFF_SELF', by: 'p', deltas: pay(9, -3) };
+  const pee = { type: 'PEE', by: 'me', deltas: pay(3, -9) }; const full = { type: 'TING_FULL', by: 'p', deltas: pay(-9, 3) };
+  assert.deepEqual(foldOwn([a, pee, b, full], 'p', 'me'), { own: [a, b], rest: [pee, full], total: 18, mine: -6 });
+});
