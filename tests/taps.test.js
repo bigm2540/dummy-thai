@@ -21,6 +21,11 @@ test('แตะเกิดซ้ำแล้วเหลือใบเดี�
   const { g, go } = mk(); g.seen(DRAFT); go(SWAP_MS); g.tap('meld'); g.seen(['undo', 'knock']); go(150);
   assert.equal(g.tap('knock'), false); go(150); assert.equal(g.tap('undo'), false); go(SWAP_MS); assert.equal(g.tap('knock'), true);
 });
+test('เกิดจากกองแล้วรีบแตะย้อนทุกครึ่งวินาที: ย้อนได้เมื่อครบเวลา ไม่ถูกยืดออกไป และไม่ไปโดนจั่ว', () => {
+  const { g, go } = mk(); g.seen(['draw', 'pick']); g.tap('pick'); g.seen(DRAFT);
+  go(400); assert.equal(g.tap('undo'), false); go(500); assert.equal(g.tap('undo'), true); g.seen(['draw', 'pick']);
+  for (let i = 0; i < 10; i++) { go(500); assert.equal(g.tap('draw'), false); }
+});
 test('คนเล่นเร็วไม่สะดุด: ถึงตาแล้วจั่วได้ทันที และจั่วแล้วทิ้งได้ทันที', () => {
   const { g, go } = mk(); g.seen(['draw', 'pick']); g.tap('draw'); g.seen(['meld', 'layoff', 'discard']); go(50); assert.equal(g.tap('discard'), true);
   g.seen([]); go(100); g.seen(['draw', 'pick']); assert.equal(g.tap('draw'), true);

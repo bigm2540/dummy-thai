@@ -10,7 +10,7 @@ export function createTapGuard(now = () => performance.now()) {
     left: () => Math.max(0, until - now()),
     // เรียกทุกครั้งที่วาดปุ่ม · ปุ่มโผล่จากที่ว่าง (เพิ่งถึงตาเรา) ไม่ต้องกัน
     seen(names) { const k = names.join(); if (k === shown) return; until = shown && k ? now() + SWAP_MS : 0; shown = k; },
-    // true = ทำตามที่แตะ · แตะรัวต่อเนื่องจะยืดเวลากันไปเรื่อยๆ จนกว่าจะหยุดแตะ
-    tap(name) { if (holds(name)) { until = now() + SWAP_MS; return false; } last = name; return true; },
+    // true = ทำตามที่แตะ · แตะรัวต่อเนื่องจะยืดเวลากันไปเรื่อยๆ จนกว่าจะหยุดแตะ · ยกเว้น "ย้อน" ที่พลาดแล้วแก้ได้ จึงรอแค่ครั้งเดียว
+    tap(name) { if (holds(name)) { if (name !== 'undo') until = now() + SWAP_MS; return false; } last = name; return true; },
   };
 }
