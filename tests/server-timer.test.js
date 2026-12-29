@@ -145,6 +145,7 @@ test('จบรอบ จบแมตช์ เริ่มแมตช์ให
   assert.equal(g.game.turnTimers.size, 0);
   assert.equal(g.view().turnClock, null);
   const host = g.socks[0];
+  for (const other of g.socks.slice(1)) assert.equal(other.send('round:ready', {}).ok, true);
   assert.equal(host.send('round:next', {}).ok, true);
   assert.equal(g.game.turnTimers.size, 1);
   assert.equal(host.send('room:close', {}).ok, true);

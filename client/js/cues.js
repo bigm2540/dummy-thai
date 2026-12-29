@@ -16,7 +16,7 @@ export function cues(prev, v) {
   const top = r.discard[r.discard.length - 1]?.id;
   if (top && top !== o.discard[o.discard.length - 1]?.id && r.discard.length > o.discard.length) add('discard', 0.22);
   if (knocked) add('knock', 0.85);
-  if (end) { add(r.winnerId === v.you ? 'win' : 'over', 0.6); return out; }
+  if (end) { add(r.winnerId === v.you ? 'win' : fresh.some((e) => e.type === 'KNOCK_NGOH') ? 'fool' : 'over', 0.6); return out; }
   const me = fresh.reduce((s, e) => s + deltaOf(e, v.you), 0);
   if (me) add(me > 0 ? 'gain' : 'lose', 0.4);
   if (isTurn(v) && !isTurn(prev)) out.push(['turn', Math.max(t, 0.3)]);

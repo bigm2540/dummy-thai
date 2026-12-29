@@ -77,7 +77,7 @@ export function startRound({ playerIds, dealerSeat = 0, direction = 1, config = 
     meldSeq: 0,
     headMelded: false, // เกิดหัวได้ครั้งเดียวต่อรอบ
     discardInfo: {},   // { [cardId]: { by, turnNo } } — ใครทิ้ง/ตาไหน (สำหรับปี้/โง่) ไพ่หัวไม่นับ
-    foolPickup: null,  // { knocker, turnNo, fool } — หยิบใบที่เพิ่งถูกทิ้งใบเดียวไปเกิด (ถ้าน็อคตานี้ = โง่)
+    foolPickup: null,  // { knocker, turnNo, fool, card, meld } — หยิบใบที่เพิ่งถูกทิ้งใบเดียวไปเกิด (ถ้าน็อคตานี้ = โง่)
     drawnId: null,     // ใบที่เพิ่งจั่วในตานี้ (หมดเวลา = ระบบทิ้งใบนี้ก่อน)
     lastTurn: false,   // ตาสุดท้าย (กองจั่วหมด) — จั่วไม่ได้ เก็บกอง+น็อคเท่านั้น
     lastDrawerId: null, // คนจั่วใบสุดท้ายของกอง
@@ -154,7 +154,7 @@ export function pickDiscard(s, pid, targetIndex, plan = {}) {
   // ขุดตั้งแต่ใบที่ลึกกว่านั้น ไม่โง่ แม้ใบบนสุดจะอยู่ในชุดด้วย
   const top = target.id === topId && s.discardInfo[topId];
   s.foolPickup = (top && top.turnNo === s.turnNo - 1 && top.by !== pid)
-    ? { knocker: pid, turnNo: s.turnNo, fool: top.by }
+    ? { knocker: pid, turnNo: s.turnNo, fool: top.by, card: target, meld: cards }
     : null;
 
   s.phase = 'ACTION';
@@ -183,7 +183,8 @@ function applyPee(s, digger, meldCards, fromHand) {
       .reduce((best, k) => (k.length > best.length ? k : best), []);
     if (!kinds.length) continue;
     const per = kinds.length === 2 ? s.config.peeBoth : s.config.peeSingle;
-    addEvent(s, score.payToOthers(by, s.playerIds, per), 'PEE', by, `ปี้ ${kinds.join('+')} (${x.id})`);
+    addEvent(s, score.payToOthers(by, s.playerIds, per), 'PEE', by, `ปี้ ${kinds.join('+')} (${x.id})`,
+      { recap: { from: by, picker: digger, card: x, meld: meldCards, kinds } }); // ใช้เฉลยท้ายรอบ
   }
 }
 
@@ -385,7 +386,10 @@ export function knock(s, pid, faceDownCardId, rng = Math.random) {
     const mult = chonMued ? 4 : null; // null = ใช้ตัวคูณตาม knockType
     const label = chonMued ? 'โง่มืดจนชนมืด' : isDark ? 'โง่มืด' : 'โง่';
     const n = score.placementNgoh(pid, s.foolPickup.fool, losers, knockType, s.config, mult, rng);
-    addEvent(s, objToDeltas(n.deltas), 'KNOCK_NGOH', pid, `${label} (${knockType})`, { shares: n.shares, mult: n.mult });
+    addEvent(s, objToDeltas(n.deltas), 'KNOCK_NGOH', pid, `${label} (${knockType})`, {
+      shares: n.shares, mult: n.mult,
+      recap: { from: s.foolPickup.fool, picker: pid, card: s.foolPickup.card, meld: s.foolPickup.meld, closeCard: faceDown },
+    });
     s.direction *= -1; // วนทิศเมื่อโง่
   } else {
     // ผลแพ้ชนะปกติ

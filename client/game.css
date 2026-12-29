@@ -257,3 +257,8 @@ dialog{padding:0;background:linear-gradient(#FFF8E6,#FBE7BE) padding-box,var(--w
 .link.pin{margin-top:-14px}.link.pin[hidden]{display:none}
 .steps{list-style:decimal;padding-left:22px;display:grid;gap:10px;margin-bottom:12px}
 @media (max-height:500px){.emo-grid{grid-template-columns:repeat(8,1fr);gap:6px}.emo-says{grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}.emo-i,.emo-t{min-height:44px}.emo-i{font-size:24px}.emo-t{font-size:14px}}
+
+/* เฉลยท้ายรอบ + ป้ายพร้อม */
+.recap{margin:0 0 16px;padding:10px 14px 12px;border-radius:12px;background:#FFF4DC;color:var(--ink);box-shadow:0 0 0 2px var(--ol)}.recap.fool{box-shadow:0 0 0 2px var(--ol),0 0 0 5px #B31D5E}
+.recap h3{font-size:18px;overflow-wrap:anywhere}.recap ol{display:grid;gap:8px;margin-top:8px;padding:0}.rs-board .recap ol>li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;list-style:none;background:none;box-shadow:none;border-radius:0;color:var(--ink)}.recap .minis{--cw:40px}
+.rs .lt.rd{background:#CFF3DF;color:#0B5E41}

@@ -46,3 +46,16 @@ export function whyRank(s, end, nameOf) {
     .join('');
   return `คนแพ้เทียบแต้มสุทธิกัน มากสุดเสียน้อย น้อยสุดเสียมาก${lose.some((x) => x.dark) ? ' ส่วนคนมืด (ไม่เคยเกิดเลย) เสียมากทันที' : ''}${ties}`;
 }
+
+// เฉลยท้ายรอบ: เรื่องโง่/ปี้ทีละเรื่อง พร้อมไพ่ใบที่เกี่ยว · เซิร์ฟเวอร์รุ่นก่อนไม่ส่งมา = ไม่มีเฉลย
+export function recapItems(s, nameOf) {
+  return (s.recap ?? []).map((r) => {
+    const fool = r.type === 'KNOCK_NGOH';
+    const steps = [
+      { text: `${nameOf(r.from)}ทิ้ง`, cards: [r.card] },
+      { text: `${nameOf(r.picker)}เก็บไปเกิด`, cards: r.meld, hot: r.card.id },
+    ];
+    if (r.closeCard) steps.push({ text: `${nameOf(r.picker)}ปิดด้วย`, cards: [r.closeCard] });
+    return { title: `${nameOf(r.from)}${fool ? 'โง่' : `โดนปี้ (${r.kinds.join(' + ')})`}`, fool, steps };
+  });
+}

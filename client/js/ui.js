@@ -5,9 +5,11 @@ import { esc } from './esc.js';
 import { goneState, hostNotice } from './peers.js';
 import { createSound } from './sound.js';
 import { cues, isTurn } from './cues.js';
-import { knockName, sign, flat, isFool, tierOf, isShut, heroText, whyRank } from './summary.js';
+import { knockName, sign, flat, isFool, tierOf, isShut, heroText, whyRank, recapItems } from './summary.js';
 import { createBubbles, emoteButtons, EMOTE_GAP_MS } from './chatter.js';
 import { createInstaller, INSTALL_HELP } from './install.js';
+import { momentOf, createMoment, preloadMoments, artOf } from './moment.js';
+import { rulebook } from './rulebook.js';
 
 let store = null; try { store = window.localStorage; } catch { /* ปิดคุกกี้: เล่นได้ แค่ไม่จำค่า */ }
 const Net = createNet(window.io(), store);
@@ -31,8 +33,8 @@ const TURNS = [[0, 'ไม่จับ'], [30, '30 วิ'], [45, '45 วิ'], 
 const sfx = createSound(() => prefs.sound);
 
 // ---------- ไพ่ ----------
-function card(c, { tag = 'span', cls = '', attr = '', by = '' } = {}) {
-  const head = view?.round?.headId === c.id; const sp = isSpeto(c);
+function card(c, { tag = 'span', cls = '', attr = '', by = '', head = view?.round?.headId === c.id } = {}) {
+  const sp = isSpeto(c);
   const label = `${c.rank} ${SUIT[c.suit]}${sp ? ' สเปโต' : ''}${head ? ' ไพ่หัว' : ''}`;
   return `<${tag} class="card ${c.suit}${sp ? ' speto' : ''}${head ? ' head' : ''} ${cls}" data-id="${c.id}" ${tag === 'button' ? 'type="button"' : 'role="img"'} aria-label="${label}" ${attr}>`
     + `<span class="ix"><b${c.rank === '10' ? ' class="ten"' : ''}>${c.rank}</b>${ico(c.suit)}${head ? ico('crown', 'mk') : sp ? ico('star', 'mk') : ''}</span>${ico(c.suit, 'pip')}${by ? `<i class="by ${by}"></i>` : ''}</${tag}>`;
@@ -386,6 +388,15 @@ function nextFlash() {
   el.className = `on ${tint(e.by)}`; setTimeout(() => { el.className = ''; setTimeout(nextFlash, 160); }, flashQ.length > 1 ? 1100 : 1900);
 }
 
+// ---------- โมเมนต์ใหญ่ (จบรอบ / โชว์สเปโต 2 ใบ) ----------
+const moment = createMoment($('#moment'));
+function bigMoment(m, then) {
+  flashQ.length = 0; $('#flash').className = ''; // ไม่ให้แถบแต้มซ้อนกับภาพใหญ่
+  const t = tint(m.id); const long = m.title.length > 7;
+  moment.show(`<i class="mo-r" aria-hidden="true"></i><div class="mo-in"><h2 class="mo-t${long ? ' long' : ''}">${m.title}</h2><div class="mo-g"><img src="${artOf(m.kind, t)}" alt="">${m.cards.length ? `<div class="mo-c">${m.cards.map((c) => `<figure>${card(c.card)}${c.tag ? `<figcaption>${c.tag}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}</div>
+    <div class="mo-x"><p>${m.sub}</p>${m.chips.length ? `<ul>${m.chips.map((c) => `<li class="${tint(c.id)}">${ava(c.id)}<span>${nameOf(c.id)}${c.text ? ` ${c.text}` : ''}</span><b class="${tone(c.amount)}">${sign(c.amount)}</b></li>`).join('')}</ul>` : ''}</div></div>${m.live ? '' : '<span class="mo-k">แตะเพื่อดูแต้ม</span>'}`, `${m.kind} ${t}${m.live ? ' live' : ''}`, m.ms, then);
+}
+
 // ---------- กระดาษจดแต้ม ----------
 function scoreHtml() {
   const evs = (view.round?.events || []).slice().reverse();
@@ -413,12 +424,14 @@ function heroHtml(s, end) {
 }
 // เกิด − ค้าง = สุทธิ : บอกทั้งสมการ จะได้รู้ว่าไพ่ค้างเอาไปหักจากอะไร
 const eqHtml = (x, shut) => (x.hand ? `<p class="eq"><span>เกิด <b>${x.laidPoints}</b></span><i>−</i><span>${shut ? 'ใบปิด' : 'ค้าง'} <b>${x.handPoints}</b></span><i>=</i><span class="eq-net">สุทธิ <b>${flat(x.net)}</b></span></p>` : '');
+// เฉลย: ใครทิ้งใบไหน ใครเก็บไปเกิด ปิดด้วยใบอะไร
+const recapHtml = (s) => recapItems(s, nameOf).map((r) => `<div class="recap${r.fool ? ' fool' : ''}"><h3>${r.title}</h3><ol>${r.steps.map((q) => `<li><span>${q.text}</span>${mini(tidy(q.cards), q.hot)}</li>`).join('')}</ol></div>`).join('');
 // 1 คน = 1 แถว ดูผลได้โดยไม่ต้องกาง แตะแล้วเห็นที่มาทุกแต้ม
 function rowHtml(x, s, end, open) {
   const rank = 1 + s.rows.filter((q) => q.roundScore > x.roundScore).length;
   const won = x.playerId === s.winnerId; const shut = isShut(s, end, x); const hand = x.hand && inHand(x);
   return `<li class="${tint(x.playerId)} ${won ? 'won' : ''}${x.playerId === view.you ? ' me' : ''}"><details data-p="${x.playerId}" ${open.has(x.playerId) ? 'open' : ''}><summary><div class="rs-row">
-      <span class="fr">${ava(x.playerId)}<i class="medal m${rank}" aria-label="อันดับ ${rank}">${rank}</i></span><div class="who"><p class="nm"><span>${nameOf(x.playerId)}</span>${won ? ico('crown', 'cr') : ''}${rankTag(x)}</p>
+      <span class="fr">${ava(x.playerId)}<i class="medal m${rank}" aria-label="อันดับ ${rank}">${rank}</i></span><div class="who"><p class="nm"><span>${nameOf(x.playerId)}</span>${won ? ico('crown', 'cr') : ''}${rankTag(x)}${view.ready?.includes(x.playerId) ? '<i class="lt rd">พร้อม</i>' : ''}</p>
       ${hand?.length ? `<p class="held"><span class="minis tight" style="--n:${hand.length}">${hand.map((c) => card(c)).join('')}</span></p>` : ''}</div>${eqHtml(x, shut)}
       <p class="amt"><b class="${tone(x.roundScore)}">${sign(x.roundScore)}</b><span>สะสม ${sign(x.totalScore)}</span>${money() ? `<span class="${tone(x.money)}">${baht(x.money)}</span>` : ''}</p>${ico('chev', 'chev')}</div></summary>${moreHtml(x, shut)}</details></li>`;
 }
@@ -433,14 +446,24 @@ function moreHtml(x, shut) {
 const allOpen = () => $$('.rs details').every((d) => d.open);
 const openLabel = () => { const b = $('[data-do=openall]'); if (b) b.textContent = allOpen() ? 'หุบทั้งหมด' : 'กางทั้งหมด'; };
 app.addEventListener('toggle', openLabel, true);
+// ปุ่ม "พร้อม": เพื่อนกดเมื่ออ่านแต้มจบ เจ้าของห้องแจกได้เมื่อทุกคนกด หรือรอครบเวลา
+let readyTimer = null;
+function nextBtn() {
+  const wait = view.readyWait?.length ?? 0; // เซิร์ฟเวอร์รุ่นก่อนไม่ส่งมา = แจกได้เลย
+  view.readyAt ??= performance.now() + (view.readyLeftMs ?? 0);
+  const left = view.readyAt - performance.now(); const locked = wait > 0 && left > 0;
+  clearTimeout(readyTimer); if (locked) readyTimer = setTimeout(refresh, left + 200);
+  return `<button class="btn go" data-do="next" ${locked ? 'disabled' : ''}>${locked ? `รอพร้อมอีก ${wait} คน` : wait ? 'แจกเลย ไม่รอแล้ว' : 'แจกรอบต่อไป'}</button>`;
+}
+const readyBtn = () => (view.ready?.includes(view.you) ? '<p class="waitline">พร้อมแล้ว รอเจ้าของห้องแจก</p>' : '<button class="btn go" data-do="ready">พร้อม</button>');
 function summary() {
   const again = screen === 'summary'; const open = new Set($$('.rs details[open]').map((d) => d.dataset.p)); const at = again ? [scrollY, $('.rs-board')?.scrollTop ?? 0] : [0, 0];
   screen = 'summary'; const s = view.lastSummary; const host = view.you === view.hostId;
   const last = view.round.events.find((e) => /KNOCK|STOCK/.test(e.type)); const why = whyRank(s, last, nameOf);
   app.innerHTML = `<main class="rs mat${again ? '' : ' new'}">${sndBtn()}${heroHtml(s, last)}
     <section class="paper rs-board" aria-label="แต้มรอบนี้"><div class="rs-cap"><h2>แต้มรอบนี้</h2><button type="button" class="link" data-do="openall" data-k="openall">กางทั้งหมด</button></div>
-    <ol>${s.rows.slice().sort((a, b) => b.roundScore - a.roundScore).map((x) => rowHtml(x, s, last, open)).join('')}</ol>${why ? `<p class="note">${why}</p>` : ''}</section>
-    <footer class="rs-foot">${host ? `<button class="btn go" data-do="next">แจกรอบต่อไป</button><button class="btn" data-do="end">จบแมตช์${money() ? ' คิดเงิน' : ''}</button>` : '<p class="waitline">รอเจ้าของห้องแจกรอบต่อไป</p>'}${emoBtn('btn emo-f')}</footer></main>`;
+    ${recapHtml(s)}<ol>${s.rows.slice().sort((a, b) => b.roundScore - a.roundScore).map((x) => rowHtml(x, s, last, open)).join('')}</ol>${why ? `<p class="note">${why}</p>` : ''}</section>
+    <footer class="rs-foot">${host ? `${nextBtn()}<button class="btn" data-do="end">จบแมตช์${money() ? ' คิดเงิน' : ''}</button>` : readyBtn()}${emoBtn('btn emo-f')}</footer></main>`;
   openLabel(); scrollTo(0, at[0]); $('.rs-board').scrollTop = at[1];
 }
 function match() {
@@ -465,15 +488,12 @@ function pickSheet(only) {
     return `<button type="button" class="opt" data-opt="${k}"><span class="ot"><b>เกิด${isValidSet(o.cards) ? 'ตอง' : 'เรียง'}ด้วย ${o.target.rank}${GLYPH[o.target.suit]}\uFE0E</b>${o.head ? '<i class="tag">เกิดหัว +3</i>' : ''}${o.speto ? '<i class="tag">สเปโต +3</i>' : ''}</span>
       ${mini(tidy(o.cards), o.target.id)}<span class="gain">${o.gain.length ? `ติดมาเข้ามืออีก ${o.gain.length} ใบ ${mini(o.gain)}` : 'ไม่มีไพ่ติดมา'}</span></button>`; }).join('')}</div>`, 'pick');
 }
-const RULES = [['เป้าหมาย', 'ลงไพ่ให้หมดมือจนเหลือ 1 ใบ แล้วกดน็อค'], ['ตาหนึ่งทำอะไร', 'จั่วหรือเกิดจากกองทิ้ง ลงชุดหรือฝากเพิ่มได้ แล้วทิ้ง 1 ใบ'], ['ใครเริ่มก่อน', 'รอบแรกของแมตช์สุ่มคนเริ่ม รอบต่อไปคนที่น็อครอบก่อนเริ่ม ถ้ากองจั่วหมดไม่มีใครน็อค คนที่จั่วใบสุดท้ายเริ่ม'], ['ตอง', 'เลขเดียวกันต่างดอก 3 ใบขึ้นไป'], ['เรียง', 'ดอกเดียวกันเลขติดกัน 3 ใบขึ้นไป โดย A สูงสุด ใช้ A-2-3 ไม่ได้'],
-  ['เกิด', 'เอาใบจากกองทิ้งมาลงเป็นตองหรือเรียงกับไพ่ในมือทันที ใบที่ทับอยู่ด้านบนติดมาเข้ามือ'], ['เกิดครั้งแรก', 'ต้องใช้ใบจากกองทิ้ง เว้นแต่ลงหมดมือได้ในตานั้น'], ['ฝาก', 'เกิดแล้วจึงเอาไพ่ในมือไปต่อชุดบนโต๊ะได้ ทั้งของตัวเองและของเพื่อน เอาใบจากกองมาฝากเลยไม่ได้ ต้องเกิดจากกองก่อน แล้วค่อยฝากใบที่ติดมา'], ['ไพ่หัว', 'ใบที่มีมงกุฎ เอาไปเกิดได้ +3'], ['สเปโต', '2♣ กับ Q♠ เกิดได้ +3 แต่ถือค้างจนจบรอบเสีย 3'],
-  ['ทิ้งดัมมี่ / ทิ้งเต็ม', 'ทิ้งใบที่ฝากได้ หรือทิ้งแล้วเข้าชุดกับไพ่ในกองทิ้ง (ไม่ต้องอยู่ติดกัน) เสีย 3'], ['ปี้', 'ทิ้งแล้วคนอื่นใช้ไพ่ในมือแค่ใบเดียวเก็บไปเกิดได้ และชุดนั้นมีหัวหรือสเปโต สเปโตจะอยู่ในกอง เป็นใบที่ทิ้ง หรืออยู่ในมือคนเก็บก็นับ เช่น กองมี 2♥ ทิ้ง 2♠ แล้วมีคนเอา 2♣ มาเกิด ถ้าเกิดก่อนวนครบรอบ คนทิ้งเสีย 3 หรือเสีย 6 ถ้าได้ทั้งหัวและสเปโต'], ['เสียน้อย / กลาง / มาก', 'มีคนน็อค คนแพ้เทียบแต้มไพ่ที่เกิดลบแต้มค้างมือ มากสุดเสีย 1 ถัดไปเสีย 2 น้อยสุดเสีย 3 ใครมืดเสีย 3 ทันที'], ['มืด', 'คือคนที่ยังไม่เคยเกิดเลยในรอบนั้น ถ้าแพ้ตอนจบรอบจะเสียมาก 3 ทันทีโดยไม่ดูแต้ม มืดหลายคนก็เสีย 3 ทุกคน ถ้าคนชนะน็อคมืดหรือน็อคสี ยอดนี้คูณตาม ส่วนรอบที่มีคนโง่ คนโง่จ่ายแทน'], ['แต้มไพ่', '2 ถึง 9 ใบละ 5, 10 J Q K ใบละ 10, A 15, สเปโต 50, ไพ่หัวที่เกิดแล้ว 50'], ['โง่', 'คนถัดไปหยิบใบที่คุณเพิ่งทิ้งใบเดียว ไปเกิดกับไพ่ในมือ แล้วน็อคในตานั้น ถ้าเขาขุดตั้งแต่ใบที่ลึกกว่า ไม่โง่ แม้ใบที่คุณทิ้งจะอยู่ในชุดด้วย คนโง่จ่ายแทนคนแพ้ทั้ง 3 คนรวมกัน โดยคนโง่และคนมืดคิดเสียมาก 3 ถ้าไม่มีคนมืดอื่นจ่าย 6 มีมืดอื่น 1 คนจ่าย 7 มี 2 คนจ่าย 9 แล้วคูณตามแบบน็อค (น็อคมืดหรือน็อคสี ×2 มืดสี ×4) และวนทิศกลับ ถ้าน็อคมืดตั้งแต่รอบแรกเป็นโง่มืดจนชนมืด คูณ 4'], ['น็อคมืด / น็อคสี', 'น็อคโดยไม่เคยเกิดมาก่อน หรือไพ่ดอกเดียวล้วน คูณ 2 ทำได้ทั้งคู่คูณ 4'], ['หมดเวลา', 'ระบบจั่วให้แล้วทิ้ง 1 ใบ เลือกใบที่ไม่เสียแต้มและไม่แตกชุดก่อน หมดเวลา 2 ตาติดกัน ตาต่อไปเหลือ 10 วินาทีจนกว่าจะกลับมาเล่นเอง']];
-const rulesSheet = () => openSheet('กติกาย่อ', `<dl class="rules">${RULES.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`);
+const rulesSheet = (tab) => { openSheet('กติกา', rulebook(tab, { card: (c, o) => card(c, { head: false, ...o }), back: '<span class="back" aria-hidden="true"></span>' }), 'rulebook'); };
 const sw = (k, t, d) => `<label class="sw"><span><b>${t}</b><small>${d}</small></span><input type="checkbox" role="switch" data-pref="${k}" ${prefs[k] ? 'checked' : ''}></label>`;
 function menuSheet() {
   const host = view.you === view.hostId; const bots = view.players.filter((p) => p.bot);
   const lvs = bots.length ? `<section class="botset"><h3>ระดับบอท</h3><ul>${bots.map((p) => `<li>${ava(p.id)}<span class="nm">${esc(p.name)}</span>${host ? lvPick(p.id, p.name, p.bot) : `<span class="st">${LV[p.bot][0]} ${pips(p.bot)}</span>`}</li>`).join('')}</ul><p class="note">${host ? 'เปลี่ยนกลางเกมได้ มีผลตั้งแต่ตาถัดไปของบอท' : 'เจ้าของห้องเป็นคนปรับระดับ'}</p></section>` : '';
-  openSheet(`ห้อง ${view.code}`, `${lvs}${sw('assist', 'ตัวช่วยเล่น', 'บอกใบที่เกิดได้ ชุดในมือ และเตือนก่อนทิ้งดัมมี่')}${sw('sound', 'เสียงประกอบ', 'เสียงไพ่ เสียงเตือนตาคุณ และนับถอยหลัง')}${sw('emotes', 'อิโมจิจากเพื่อน', 'ปิดแล้วจะไม่เห็นที่เพื่อนแซว')}${sw('four', 'ไพ่ 4 สี', 'แยกสีทุกดอก มองง่ายขึ้นบนจอเล็ก')}<div class="stack"><button class="btn" data-do="rules">กติกาย่อ</button>${host ? `<button class="btn risk" data-do="askend">จบแมตช์${money() ? ' คิดเงินเลย' : ''}</button>` : ''}</div>`);
+  openSheet(`ห้อง ${view.code}`, `${lvs}${sw('assist', 'ตัวช่วยเล่น', 'บอกใบที่เกิดได้ ชุดในมือ และเตือนก่อนทิ้งดัมมี่')}${sw('sound', 'เสียงประกอบ', 'เสียงไพ่ เสียงเตือนตาคุณ และนับถอยหลัง')}${sw('emotes', 'อิโมจิจากเพื่อน', 'ปิดแล้วจะไม่เห็นที่เพื่อนแซว')}${sw('four', 'ไพ่ 4 สี', 'แยกสีทุกดอก มองง่ายขึ้นบนจอเล็ก')}<div class="stack"><button class="btn" data-do="rules">กติกาแบบมีภาพ</button>${host ? `<button class="btn risk" data-do="askend">จบแมตช์${money() ? ' คิดเงินเลย' : ''}</button>` : ''}</div>`);
 }
 sheet.addEventListener('change', (e) => { const k = e.target.dataset.pref; if (!k) return; setPref(k, e.target.checked); });
 function setPref(k, on) {
@@ -497,8 +517,8 @@ const DO = {
   layoff: () => { if (!prefs.assist) { toast('แตะชุดบนโต๊ะที่จะฝากใบนี้'); return; } const c = selected()[0]; const t = layoffTargets(c, view.round); if (t.length === 1) act('LAYOFF', { cardId: c.id, meldId: t[0].id }); else openSheet('ฝากเข้าชุดไหน', `<div class="opts">${t.map((m) => `<button type="button" class="opt" data-lay="${m.id}" data-c="${c.id}"><span class="ot"><b>ชุดของ${nameOf(m.ownerId)}</b></span>${mini(tidy([...meldCards(m), c]), c.id)}</button>`).join('')}</div>`, 'pick'); },
   discard: () => act('DISCARD', { cardId: selected()[0].id }), knock: () => act('KNOCK', { faceDownCardId: view.round.yourHand[0].id }),
   sort: () => { sort = { set: 'suit', suit: 'rank', rank: prefs.assist ? 'set' : 'suit', own: prefs.assist ? 'set' : 'suit' }[sortNow()]; draw(); },
-  menu: menuSheet, rules: rulesSheet, close: closeSheet, score: () => openSheet('แต้มในวง', scoreHtml(), 'tallys'),
-  start: () => send('room:start'), next: () => { reset(); send('round:next'); }, end: () => send('room:close'), again: () => { reset(); send('room:newMatch'); },
+  menu: menuSheet, rules: () => rulesSheet(), rtab: (t) => { rulesSheet(t.dataset.rt); $(`[data-rt=${t.dataset.rt}]`, sheet)?.focus({ preventScroll: true }); sheet.scrollTop = 0; }, close: closeSheet, score: () => openSheet('แต้มในวง', scoreHtml(), 'tallys'),
+  start: () => send('room:start'), next: () => { reset(); send('round:next'); }, ready: () => send('round:ready'), end: () => send('room:close'), again: () => { reset(); send('room:newMatch'); },
   askend: () => openSheet('จบแมตช์ตอนนี้?', `<p>แต้มของรอบที่กำลังเล่นอยู่จะไม่ถูกนับ ${money() ? 'คิดเงิน' : 'สรุปแต้ม'}จากรอบที่จบแล้วเท่านั้น</p><div class="stack"><button class="btn risk" data-do="endnow">จบแมตช์</button><button class="btn" data-do="close">เล่นต่อ</button></div>`),
   endnow: () => { closeSheet(); send('room:close'); },
   addbot: () => send('bot:add', { level: 'mid' }), delbot: (t) => send('bot:remove', { id: t.dataset.who }),
@@ -576,7 +596,7 @@ app.addEventListener('lostpointercapture', (e) => { if (e.target === app) endDra
 addEventListener('blur', dropGhost); document.addEventListener('visibilitychange', () => { if (document.hidden) dropGhost(); });
 
 // ---------- วาด ----------
-function reset() { sel = new Set(); seen = 0; sort = 'set'; order = []; snap.counts = snap.turn = null; reveal = null; clearTimeout(revealTimer); flashQ.length = 0; closeSheet(); }
+function reset() { sel = new Set(); seen = 0; sort = 'set'; order = []; snap.counts = snap.turn = null; reveal = null; clearTimeout(revealTimer); flashQ.length = 0; moment.hide(); closeSheet(); }
 function toLobby() { Net.session.clear(); view = null; asked = new Set(); reset(); bubbles.clear(); lobby(); lockNet(); }
 function draw() { render(); if (drag.ghost && screen !== 'table') dropGhost(); lockNet(); paintClock(); bubbles.place(); }
 function render() {
@@ -636,7 +656,7 @@ function autoNews(prev, v) { // บอกทั้งวงว่าใครห
   if (me) { sfx('timeout'); sel = new Set(); }
 }
 // ---------- เน็ตเราหลุด ----------
-const NEEDS_NET = ['draw', 'pass', 'pick', 'meld', 'layoff', 'discard', 'knock', 'speto', 'start', 'next', 'end', 'again', 'leave', 'endnow', 'gonewait', 'goneend', 'addbot', 'delbot', 'fillbots', 'lvl', 'emotes', 'emote'];
+const NEEDS_NET = ['draw', 'pass', 'pick', 'meld', 'layoff', 'discard', 'knock', 'speto', 'start', 'next', 'ready', 'end', 'again', 'leave', 'endnow', 'gonewait', 'goneend', 'addbot', 'delbot', 'fillbots', 'lvl', 'emotes', 'emote'];
 function lockNet() {
   $('#net').hidden = !offline || screen === 'table'; // บนโต๊ะใช้แถบใต้แถบบนแทน
   if (offline) $$(NEEDS_NET.map((d) => `[data-do="${d}"]`).join()).forEach((b) => { b.disabled = true; });
@@ -685,8 +705,16 @@ Net.on('room:update', (v) => {
   if (view && (view.status !== v.status || (view.awaitingNextRound && !v.awaitingNextRound))) reset();
   const wasTable = screen === 'table'; const prev = view; view = v; if (sheet.classList.contains('pick')) closeSheet();
   const r = v.round; sel = new Set([...sel].filter((id) => r && [...r.yourHand, ...(r.phase === 'DRAW' ? r.discard : [])].some((c) => c.id === id)));
-  if (r) { if (wasTable) r.events.slice(seen).forEach(flash); seen = r.events.length; }
-  if (v.awaitingNextRound && wasTable && !reveal) { reveal = 'on'; revealTimer = setTimeout(() => { reveal = 'done'; if (view?.awaitingNextRound) draw(); }, Math.min(5200, 1500 + flashQ.length * 1200)); }
+  if (r) {
+    const fresh = wasTable ? r.events.slice(seen) : []; seen = r.events.length;
+    const big = momentOf(fresh, v.lastSummary, v.you, nameOf); const ended = v.awaitingNextRound && wasTable && !reveal;
+    const toSummary = () => { reveal = 'done'; if (view?.awaitingNextRound) draw(); };
+    if (ended) reveal = 'on';
+    if (big) bigMoment(big, ended ? toSummary : null);
+    fresh.filter((e) => !big || (big.live && e.type !== 'SHOW_SPETO')).forEach(flash);
+    if (!big && ended) revealTimer = setTimeout(toSummary, 1500);
+    preloadMoments();
+  }
   const myTurn = r && r.playerIds[r.currentSeat] === v.you; const was = prev?.round && prev.round.playerIds[prev.round.currentSeat] === v.you;
   if (myTurn && !was && wasTable && !v.awaitingNextRound) navigator.vibrate?.(30);
   setClock(v); cues(prev, v).forEach(([n, d]) => { if (!document.hidden || n === 'turn') sfx(n, d); });

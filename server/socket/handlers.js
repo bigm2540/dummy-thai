@@ -276,8 +276,17 @@ export function createGameServer(io, { now = Date.now, rng } = {}) {
       reply(cb, true);
     });
 
+    on('round:ready', (_payload, cb) => {
+      const r = room();
+      if (!r) throw new Error('ไม่พบห้อง');
+      rm.markReady(r, socket.data.playerId);
+      reply(cb, true);
+      broadcast(r.code);
+    });
+
     on('round:next', (_payload, cb) => {
       const r = room(); requireHost(r);
+      rm.requireReady(r);
       rm.startNextRound(r);
       reply(cb, true);
       broadcast(r.code);

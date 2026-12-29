@@ -7,7 +7,7 @@ import * as rm from '../server/room/roomManager.js';
 import { buildDeck } from '../server/game/deck.js';
 
 const EVENTS = ['room:create', 'room:join', 'room:rejoin', 'room:start', 'game:action',
-  'round:next', 'room:close', 'room:newMatch', 'room:leave', 'peer:resolve'];
+  'round:next', 'round:ready', 'room:close', 'room:newMatch', 'room:leave', 'peer:resolve'];
 const JUNK = [null, 0, 5, 'x', true, [], [1, 2], {}, { code: { toString: 1 }, token: [], name: 5, type: {}, decision: 1 }];
 
 async function withGame(run) {

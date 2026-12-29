@@ -16,6 +16,7 @@ import { BOT_LEVELS, botMove } from '../game/bot.js';
 export const MAX_PLAYERS = 4;
 export const MAX_NAME_LENGTH = 12; // ตรงกับ maxlength ของช่องกรอกชื่อ
 export const MAX_MONEY_RATE = 9999; // ช่องกรอกเรทรับได้ 4 หลัก
+export const READY_WAIT_MS = 30_000; // หลังจบรอบรอคนกด "พร้อม" นานสุดเท่านี้ แล้วเจ้าของห้องแจกได้เลย
 
 // ตัดช่องว่างหัวท้าย + จำกัดความยาว (ไม่ตัดกลางอีโมจิ)
 export function cleanName(name) {
@@ -107,6 +108,8 @@ export function createRoom({
     round: null,
     awaitingNextRound: false,
     lastSummary: null,
+    ready: [],            // id คนที่กดพร้อมหลังจบรอบ
+    readyUntil: null,     // หมดเวลารอพร้อม (ms)
     dealerSeat: 0,        // ที่นั่งคนเริ่มรอบถัดไป
     direction: 1,         // ทิศปัจจุบัน (โง่ทำให้วนกลับ — ส่งต่อข้ามรอบ)
     seq: 0,               // ตัวนับสร้าง id (id เสถียร ไม่จัดใหม่ตอนมีคนออก)
@@ -288,7 +291,31 @@ function startNewRound(room, { deck } = {}) {
     deck,
   });
   room.awaitingNextRound = false;
+  room.ready = [];
+  room.readyUntil = null;
   return room;
+}
+
+// ---------- ปุ่ม "พร้อม" ก่อนแจกรอบใหม่ ----------
+// รอเฉพาะคนจริงที่ออนไลน์ · เจ้าของห้องไม่ต้องกด (การกดแจกคือพร้อมอยู่แล้ว) · บอทกับคนหลุดไม่นับ
+export function waitingReady(room) {
+  if (room.status !== 'PLAYING' || !room.awaitingNextRound) return [];
+  return room.players
+    .filter((p) => !p.bot && p.connected && p.id !== room.hostId && !room.ready.includes(p.id))
+    .map((p) => p.id);
+}
+export function markReady(room, playerId) {
+  if (room.status !== 'PLAYING' || !room.awaitingNextRound) throw new Error('ยังไม่จบรอบ');
+  if (!playerById(room, playerId)) throw new Error('ไม่พบผู้เล่นในห้อง');
+  if (!room.ready.includes(playerId)) room.ready.push(playerId);
+  return room;
+}
+// ตรวจก่อนแจก: ยังมีคนไม่พร้อมและยังไม่หมดเวลารอ → ปฏิเสธ (กันคนหายไปทั้งที่ยังต่ออยู่ ทำให้วงค้าง)
+export function requireReady(room, now = Date.now()) {
+  const wait = waitingReady(room);
+  if (wait.length && now < room.readyUntil) {
+    throw new Error(`รอ ${wait.map((id) => playerById(room, id).name).join(', ')} กดพร้อมก่อน`);
+  }
 }
 
 // ---------- ดำเนิน action ----------
@@ -347,6 +374,8 @@ function finalizeRound(room) {
   }
   room.lastSummary = buildSummary(room, roundTotals);
   room.awaitingNextRound = true;
+  room.ready = [];
+  room.readyUntil = Date.now() + READY_WAIT_MS;
   // เตรียมรอบหน้า: คนน็อคเริ่มก่อน + ส่งทิศต่อ (วนทิศจากโง่คงอยู่จนกว่าจะโง่อีก)
   room.dealerSeat = nextDealerSeat(r);
   room.direction = r.direction;
@@ -369,6 +398,9 @@ function buildSummary(room, roundTotals) {
     winnerId: room.round.winnerId,
     headId: room.round.headId,
     rows,
+    // เฉลย: ไพ่ใบที่ทำให้โง่/ปี้ (เปิดหลังจบรอบ) · โง่ขึ้นก่อน
+    recap: room.round.events.filter((e) => e.recap).map((e) => ({ type: e.type, ...e.recap }))
+      .sort((a, b) => (b.type === 'KNOCK_NGOH') - (a.type === 'KNOCK_NGOH')),
   };
 }
 
@@ -414,6 +446,8 @@ export function newMatch(room) {
   room.awaitingNextRound = false;
   room.lastSummary = null;
   room.finalSummary = null;
+  room.ready = [];
+  room.readyUntil = null;
   room.dealerSeat = 0;
   room.direction = 1;
   return room;
@@ -438,6 +472,9 @@ export function getRoomView(room, playerId, now = Date.now()) {
     pointsOnly: isPointsOnly(room),
     awaitingNextRound: room.awaitingNextRound,
     lastSummary: room.lastSummary,
+    ready: room.ready,
+    readyWait: waitingReady(room),
+    readyLeftMs: room.readyUntil ? Math.max(0, room.readyUntil - now) : 0,
     lastAuto: room.lastAuto ?? null,
     turnClock: room.clock ? { seconds: room.clock.seconds, leftMs: Math.max(0, room.clock.endsAt - now) } : null, // ส่งเวลาที่เหลือ ไม่ส่งเวลานาฬิกา (นาฬิกาเครื่องเพื่อนไม่ตรงกัน)
   };

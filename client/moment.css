@@ -1,0 +1,61 @@
+/* ---------- โมเมนต์ใหญ่ ---------- */
+#moment{position:fixed;inset:0;z-index:35;overflow:hidden;display:grid;place-items:center;padding:calc(10px + var(--sat)) calc(12px + var(--sar)) calc(30px + var(--sab)) calc(12px + var(--sal));color:#fff;cursor:pointer;background:radial-gradient(closest-side at 50% 48%,color-mix(in srgb,var(--k),transparent 12%),rgba(14,8,30,.93));-webkit-user-select:none;user-select:none}
+#moment[hidden]{display:none}#moment.live{pointer-events:none;background:radial-gradient(closest-side at 50% 48%,color-mix(in srgb,var(--k),transparent 25%),rgba(14,8,30,.72))}
+.mo-r{position:absolute;left:50%;top:48%;width:180vmax;height:180vmax;translate:-50% -50%;background:repeating-conic-gradient(rgba(255,226,130,.3) 0 9deg,transparent 9deg 18deg);-webkit-mask:radial-gradient(closest-side,#000 12%,transparent 62%);mask:radial-gradient(closest-side,#000 12%,transparent 62%)}
+.mo-in{--s:min(76vw,46dvh,430px);position:relative;display:grid;grid-template:"t" "g" "x"/minmax(0,1fr);justify-items:center;align-content:center;width:100%;min-width:0}
+.mo-t{grid-area:t;font:600 clamp(58px,19vw,112px)/1.32 var(--game);color:#FFE45C;-webkit-text-stroke:12px var(--ol);paint-order:stroke fill;stroke-linejoin:round;filter:drop-shadow(0 5px 0 #8E1C3E);white-space:nowrap;margin-bottom:-.18em;position:relative;z-index:2}
+.mo-t.long{font-size:clamp(40px,14.2vw,96px)}.fool .mo-t{color:#FF8FB4;filter:drop-shadow(0 5px 0 #5A0F38)}
+.mo-g{grid-area:g;position:relative;width:var(--s);height:var(--s)}.mo-g img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 10px 0 rgba(10,5,20,.35))}
+.mo-c{position:absolute;inset:0;--cw:calc(var(--s)*.25)}
+.mo-c figure{position:absolute;margin:0;display:grid;justify-items:center;bottom:-4%}
+.mo-c .card{box-shadow:0 0 0 2.5px var(--ol),0 0 0 6px var(--gold),0 0 0 8px var(--ol),0 12px 0 3px rgba(10,5,20,.45)}
+.mo-c figcaption{position:relative;z-index:1;margin-top:-13px;padding:1px 10px;border-radius:9px;background:var(--ol);color:#FFE9A6;font:600 15px/1.65 var(--game);white-space:nowrap;box-shadow:0 0 0 2px var(--gold)}
+.mo-c figure:first-child{left:-4%;rotate:-9deg}.mo-c figure:last-child{right:-4%;rotate:9deg}
+.mo-c figure:only-child{left:auto;right:-3%}
+.slam .mo-c figure{right:-11%;bottom:-4%}
+.cheer .mo-c figure{bottom:auto;top:7%}
+.mo-x{grid-area:x;position:relative;z-index:2;display:grid;justify-items:center;gap:12px;margin-top:24px;max-width:100%;text-align:center}
+.mo-x p{font-weight:700;font-size:20px;line-height:1.4;max-width:100%;padding:7px 18px;border-radius:14px;background:#FFF4DC;color:var(--ink);box-shadow:0 0 0 2.5px var(--ol),0 0 0 5px var(--gold),0 0 0 7.5px var(--ol);overflow-wrap:anywhere;text-wrap:balance}
+.mo-x ul{display:flex;flex-wrap:wrap;justify-content:center;gap:9px;margin-top:4px}.mo-x li{display:flex;align-items:center;gap:7px;padding:3px 13px 3px 4px;border-radius:20px;background:rgba(20,8,24,.78);box-shadow:0 0 0 2px var(--c);font-weight:600;font-size:16px;max-width:100%}
+.mo-x li>span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.7}
+.mo-x li .ava{width:32px;height:32px;border-width:2px;border-radius:50%}.mo-x li b{font:600 22px/1.3 var(--game);color:#FFE45C}.mo-x li b.neg{color:#FFB3B3}
+.mo-k{position:absolute;bottom:calc(9px + var(--sab));left:0;right:0;text-align:center;font-size:14px;color:#EADFF5}
+@media (orientation:landscape) and (max-height:620px){
+.mo-in{--s:min(76dvh,42vw,360px);grid-template:"g t" auto "g x" auto/auto minmax(0,auto);column-gap:clamp(24px,5vw,60px);justify-content:center;align-items:center}.mo-t{font-size:clamp(44px,min(10vw,24dvh),92px);align-self:end;justify-self:start}.mo-t.long{font-size:clamp(36px,min(7.4vw,20dvh),76px)}
+.mo-x{align-self:start;justify-self:start;justify-items:start;text-align:left;margin-top:10px}.mo-x p{font-size:18px}.mo-x ul{justify-content:flex-start}}
+@media (orientation:landscape) and (max-height:620px){.slam .mo-c figure{right:-7%;bottom:-3%}}
+@media (max-height:400px){#moment{padding-bottom:22px}.mo-k{bottom:3px}.mo-c figcaption{font-size:13px}}
+@media (prefers-reduced-motion:no-preference){
+#moment.on{animation:mo-bg .16s}@keyframes mo-bg{from{opacity:0}}
+.mo-g img{animation:mo-pop .42s .06s cubic-bezier(.2,1.5,.4,1) backwards;transform-origin:50% 100%}@keyframes mo-pop{from{transform:translateY(45%) scale(.4);opacity:0}}
+.mo-t{animation:mo-hit .3s .2s cubic-bezier(.2,.9,.3,1) backwards}@keyframes mo-hit{from{transform:scale(2.3);opacity:0}}
+.mo-c figure{animation:mo-card .26s .46s cubic-bezier(.3,.9,.4,1) backwards}.mo-c figure:last-child{animation-delay:.62s}@keyframes mo-card{from{transform:translateY(-70%) scale(1.9) rotate(-24deg);opacity:0}}
+.mo-x{animation:mo-up .25s .74s cubic-bezier(.2,.8,.3,1) backwards}@keyframes mo-up{from{transform:translateY(24px);opacity:0}}
+.slam .mo-in{animation:mo-shake .3s .46s linear}.fool .mo-g img{animation:mo-pop .42s .06s cubic-bezier(.2,1.5,.4,1) backwards,mo-wob .24s .8s ease-in-out 5 alternate}@keyframes mo-wob{to{rotate:3deg;translate:0 1.5%}}
+@keyframes mo-shake{20%{translate:-9px 6px}40%{translate:8px -5px}60%{translate:-5px 3px}80%{translate:3px -2px}}}
+/* ---------- กติกาแบบมีภาพ ---------- */
+.rulebook .body{padding-top:0}
+.rb-n{position:sticky;top:61px;z-index:2;display:flex;gap:4px;margin:0 -20px;padding:9px 10px;background:#FBE9C3;border-bottom:2px solid var(--rule)}
+.rb-n button{flex:1 1 auto;min-height:44px;padding:0 5px;border-radius:11px;font:600 15px/1.2 var(--game);color:#6B3A18;white-space:nowrap}.rb-n [aria-pressed=true]{color:var(--ink);background:linear-gradient(#FFE48A,#F6AE2D);box-shadow:0 0 0 2px var(--ol)}
+.rb{--cw:42px}.rb p{margin-top:9px;line-height:1.55;color:#4A2E1D}.rb .card.head{box-shadow:0 0 0 1px rgba(23,28,58,.28)}
+.rb-s{margin-top:14px;padding:12px 14px 13px;border-radius:14px;background:#fff;box-shadow:0 0 0 2px #E3C48E}.rb .rb-s h3{margin:0 0 9px;font:600 18px/1.4 var(--game)}
+.rb-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px}.rb-row+.rb-row{margin-top:12px}
+.rb-g{display:grid;gap:4px;justify-items:start}.rb-g small{font-size:14px;font-weight:600;color:#6B4A32}
+.rb-cs{display:inline-flex;vertical-align:bottom}.rb-g .rb-cs+.rb-cs{margin-top:4px}.rb-cs .card+.card{margin-left:-15px}.rb-cs .hot{box-shadow:0 0 0 3px var(--tur),0 0 0 4.5px var(--ol);translate:0 -5px}.rb-g:has(.hot){gap:11px}
+.rb-to{font-style:normal;font-weight:700;font-size:20px;color:#A2551C;height:59px;display:grid;place-items:center}
+.rb-m,.rb-p,.rb-x{display:inline-block;padding:1px 10px;border-radius:9px;font:600 16px/1.6 var(--game);margin-right:7px;white-space:nowrap}.rb-m.ok{background:#CFF3DF;color:#0B5E41}.rb-m.no{background:#FFD9E4;color:#9C1546}
+.rb-p{color:#fff;background:#0E7A56}.rb .rb-p.neg{color:#fff;background:#C21F4E}.rb-row>.rb-m,.rb-row>.rb-x{align-self:center;margin:0}
+.rb-x{background:linear-gradient(#FFE48A,#F6AE2D);font-size:20px;box-shadow:0 0 0 2px var(--ol)}.rb-x.big{font-size:28px}
+.rb-l,.rb-v,.rb-st{display:grid;gap:12px}.rb-l li,.rb-st li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;line-height:1.5}.rb-l>li>.rb-cs{min-width:96px}
+.rb-st{counter-reset:n}.rb-st li{counter-increment:n;grid-template-columns:auto 98px minmax(0,1fr)}.rb-st li::before{content:counter(n);width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--ol);color:#FFE45C;font:600 16px/1 var(--game)}.rb-st .back{width:42px;height:59px}
+.rb-v{grid-template-columns:1fr 1fr;gap:14px 10px}.rb-v li{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center}.rb-v .rb-cs{grid-row:1/3}.rb-v b{font:600 24px/1.1 var(--game);align-self:end}.rb-v span:last-child{font-size:14px;line-height:1.35;align-self:start}.rb-v .rb-cs .card+.card{margin-left:-27px}
+.rb-eq{display:flex;flex-wrap:wrap;gap:4px 10px;padding:8px 12px;border-radius:10px;background:#FFF1CF}.rb-eq i{font-style:normal}.rb-eq b{font:600 20px/1.2 var(--game)}
+.rb-t{margin-top:8px}.rb-t li{display:flex;justify-content:space-between;gap:12px;padding:7px 2px;border-bottom:1px solid var(--rule)}.rb-t b{color:#9C1546;white-space:nowrap}
+.rb-set{margin-top:14px;padding:12px 14px;border-radius:14px;color:#fff;background:var(--felt);box-shadow:0 0 0 2px var(--ol)}.rb-set .rb-g small,.rb .rb-set p{color:#fff}.rb-c.fool{box-shadow:0 0 0 3px #C21F4E;background:#FFF3F6}.rb .rb-c h3{margin-bottom:7px}
+.rb-d summary{min-height:44px;display:flex;align-items:center;color:#8A3A12;font-weight:600;text-decoration:underline;text-underline-offset:4px;cursor:pointer;width:max-content}.rb-d{margin-bottom:-10px}.rb-d p{margin:0 0 10px}
+@media (max-width:374px){.rb{--cw:37px}.rb-n{padding-inline:5px;gap:1px}.rb-n button{font-size:14px;padding:0 3px}}
+@media (max-height:480px){.rb-n{position:static}}
+@media (min-width:720px) and (min-height:600px){.rulebook{max-width:640px}}
+.recap ol{display:flex;flex-wrap:wrap;gap:10px 16px}.rs-board .recap ol>li{display:grid;flex:0 1 auto;justify-items:start;justify-content:start;align-content:space-between;gap:6px;min-width:0;max-width:100%;padding:0}.recap li>span{font-size:15px;line-height:1.4;overflow-wrap:anywhere;max-width:128px}
+/* ปุ่มท้ายหน้าสรุป: จอแคบให้ข้อความขึ้นบรรทัดใหม่ ไม่ดันปุ่มแชทตกขอบ */
+.rs-foot .btn:not(.emo-f){min-width:0;white-space:normal;line-height:1.2;text-wrap:balance}@media (max-width:400px){.rs-foot{gap:9px}}
