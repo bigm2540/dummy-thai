@@ -59,5 +59,7 @@
 @media (max-height:480px){.rb-n{position:static}}
 @media (min-width:720px) and (min-height:600px){.rulebook{max-width:640px}}
 .recap ol{display:flex;flex-wrap:wrap;gap:10px 16px}.rs-board .recap ol>li{display:grid;flex:0 1 auto;justify-items:start;justify-content:start;align-content:space-between;gap:6px;min-width:0;max-width:100%;padding:0}.recap li>span{font-size:15px;line-height:1.4;overflow-wrap:anywhere;max-width:128px}
+/* ชุดยาว: กล่องไพ่กว้างตามจำนวนใบ และขึ้นแถวใหม่ก่อนชนใบปิดหรือตกจอ */
+.recap li>.minis{max-width:100%;overflow-wrap:normal;white-space:nowrap;flex-wrap:wrap;row-gap:6px;padding-left:12px}.recap .minis .card{margin-left:-12px}.recap .minis .hot+.card{margin-left:4px}
 /* ปุ่มท้ายหน้าสรุป: จอแคบให้ข้อความขึ้นบรรทัดใหม่ ไม่ดันปุ่มแชทตกขอบ */
 .rs-foot .btn:not(.emo-f){min-width:0;white-space:normal;line-height:1.2;text-wrap:balance}@media (max-width:400px){.rs-foot{gap:9px}}
