@@ -3,6 +3,10 @@
 --p0:#FFC02E;--p1:#FF85B8;--p2:#5AD6A0;--p3:#7CC7FF;--red:#D3202F;--blk:#1B1F3B;--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
 html,body{height:100%}
 body{font:500 16px/1.45 Anuphan,system-ui,sans-serif;color:#fff;background:var(--deep);-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+/* กดค้างแล้วไม่ขึ้นเมนูคัดลอก/ค้นหา/บันทึกรูป ช่องพิมพ์ยังเลือกและวางข้อความได้ */
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+img{-webkit-user-drag:none}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;touch-action:manipulation}
 button:disabled{cursor:default}

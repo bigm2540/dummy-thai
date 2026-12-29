@@ -532,9 +532,11 @@ function setPref(k, on) {
 }
 
 // ---------- คลิกทั้งหมด ----------
+// Android และคอม: กันเมนูกดค้าง/คลิกขวา (iPhone กันด้วย CSS)
+document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input,textarea')) e.preventDefault(); });
 const link = () => `${location.origin}${location.pathname}?room=${view.code}`;
 async function copy(t, ok) {
-  try { await navigator.clipboard.writeText(t); toast(ok); } catch { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); const done = document.execCommand('copy'); a.remove(); toast(done ? ok : 'คัดลอกไม่ได้ ลองกดค้างที่ข้อความ'); }
+  try { await navigator.clipboard.writeText(t); toast(ok); } catch { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); const done = document.execCommand('copy'); a.remove(); toast(done ? ok : 'คัดลอกไม่ได้ ลองใหม่อีกครั้ง'); }
 }
 const DO = {
   undo: () => act('UNDO'),
