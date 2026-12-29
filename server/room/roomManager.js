@@ -106,6 +106,7 @@ export function createRoom({
     settings,
     status: 'WAITING',    // WAITING / PLAYING / FINISHED
     round: null,
+    draft: null,          // ไพ่ที่เจ้าของตากำลังจัด เพื่อนยังไม่เห็น (ดู "จัดไพ่ก่อนโชว์")
     awaitingNextRound: false,
     lastSummary: null,
     ready: [],            // id คนที่กดพร้อมหลังจบรอบ
@@ -290,6 +291,7 @@ function startNewRound(room, { deck } = {}) {
     config: room.config,
     deck,
   });
+  room.draft = null;
   room.awaitingNextRound = false;
   room.ready = [];
   room.readyUntil = null;
@@ -348,18 +350,64 @@ const DISPATCH = {
   PASS: (s, pid) => passTurn(s, pid),
 };
 
+// ---------- จัดไพ่ก่อนโชว์ (พรี) ----------
+// เกิด/ฝาก/เกิดจากกองของคน เป็นร่างที่เจ้าของเห็นคนเดียว ย้อนได้ทีละก้าว · ทิ้ง/น็อค/ผ่าน/หมดเวลา = เปิดให้ทั้งวงเห็นพร้อมกัน
+// การจั่วไม่ใช่ร่าง (เห็นใบใหม่แล้วย้อนไม่ได้) · บอทไม่มีร่าง เพื่อนยังเห็นบอทเดินทีละก้าว
+// room.draft = { base: รอบก่อนก้าวแรก (สิ่งที่เพื่อนเห็น), moves: [[action, payload], ...] } · room.round = base + moves เสมอ
+const DRAFT_MOVES = new Set(['PICK_DISCARD', 'MELD', 'LAYOFF']);
+export const isPrivateStep = (action) => action === 'UNDO' || DRAFT_MOVES.has(action); // เพื่อนไม่ควรรู้แม้แต่ว่ามีการขยับ
+
+// เขียนทับลง object เดิม (นาฬิกาต่อตาจำรอบจากตัว object) และลบช่องที่ก้าวที่ย้อนไปเคยเพิ่มไว้
+function overwrite(round, next) {
+  for (const k of Object.keys(round)) if (!Object.hasOwn(next, k)) delete round[k];
+  Object.assign(round, next);
+}
+function replay(base, moves, pid) {
+  const s = structuredClone(base);
+  for (const [action, payload] of moves) DISPATCH[action](s, pid, payload);
+  return s;
+}
+const turnOwner = (round) => round.playerIds[round.currentSeat];
+
+function undo(room, playerId) {
+  if (room.round.status !== 'PLAYING') throw new Error('รอบจบแล้ว');
+  if (turnOwner(room.round) !== playerId) throw new Error('ยังไม่ถึงตาคุณ');
+  if (!room.draft) throw new Error('ไม่มีอะไรให้ย้อน');
+  const moves = room.draft.moves.slice(0, -1);
+  overwrite(room.round, replay(room.draft.base, moves, playerId));
+  room.draft = moves.length ? { base: room.draft.base, moves } : null;
+}
+
 // รับ action จากผู้เล่น → เรียก engine → ถ้ารอบจบ สรุป+สะสมคะแนน
 export function applyAction(room, playerId, action, payload = {}) {
   if (room.status !== 'PLAYING' || !room.round) throw new Error('ยังไม่ได้เริ่มเกม');
   if (!playerById(room, playerId)) throw new Error('ไม่พบผู้เล่นในห้อง');
-  if (typeof action !== 'string' || !Object.hasOwn(DISPATCH, action)) throw new Error('ไม่รู้จักคำสั่งนี้');
+  if (typeof action !== 'string' || (action !== 'UNDO' && !Object.hasOwn(DISPATCH, action))) throw new Error('ไม่รู้จักคำสั่งนี้');
   need(isObject(payload));
+  if (action === 'UNDO') {
+    undo(room, playerId);
+    if (room.idle?.[playerId]) room.idle[playerId] = 0;
+    return room;
+  }
   PAYLOAD_CHECKS[action]?.(payload);
   // ทำบนสำเนาก่อน สำเร็จแล้วค่อยเขียนกลับ: คำสั่งที่ถูกปฏิเสธกลางทางต้องไม่ทิ้งร่องรอยไว้ในรอบ
   // (เขียนกลับลง object เดิม เพราะนาฬิกาต่อตาจำรอบจากตัว object)
-  const draft = structuredClone(room.round);
-  DISPATCH[action](draft, playerId, payload);
-  Object.assign(room.round, draft);
+  const next = structuredClone(room.round);
+  DISPATCH[action](next, playerId, payload);
+  const open = room.draft;
+  if (DRAFT_MOVES.has(action) && !playerById(room, playerId).bot) {
+    room.draft = { base: open?.base ?? structuredClone(room.round), moves: [...(open?.moves ?? []), [action, structuredClone(payload)]] };
+    overwrite(room.round, next);
+  } else if (open && action === 'SHOW_SPETO') {
+    // เพื่อนโชว์สเปโตระหว่างที่มีคนจัดไพ่อยู่ → ใส่ลงสิ่งที่ทุกคนเห็นก่อน แล้วเล่นร่างต่อบนนั้น
+    const base = structuredClone(open.base);
+    DISPATCH[action](base, playerId, payload);
+    room.draft = { base, moves: open.moves };
+    overwrite(room.round, replay(base, open.moves, turnOwner(base)));
+  } else {
+    room.draft = null;
+    overwrite(room.round, next);
+  }
   if (room.idle?.[playerId]) room.idle[playerId] = 0; // เล่นเองแล้ว = กลับมาแล้ว
   if (room.round.status === 'ENDED') finalizeRound(room);
   return room;
@@ -425,6 +473,7 @@ function deltaFor(event, pid) {
 
 // ---------- ปิดห้อง (จบแมตช์) ----------
 export function closeRoom(room) {
+  room.draft = null;
   room.status = 'FINISHED';
   room.finalSummary = room.players.map((p) => ({
     playerId: p.id,
@@ -441,6 +490,7 @@ export function newMatch(room) {
   room.players.forEach((p) => { p.totalScore = 0; p.overdue = false; });
   room.status = 'WAITING';
   room.round = null;
+  room.draft = null;
   room.idle = {};
   room.clock = null;
   room.awaitingNextRound = false;
@@ -479,7 +529,13 @@ export function getRoomView(room, playerId, now = Date.now()) {
     turnClock: room.clock ? { seconds: room.clock.seconds, leftMs: Math.max(0, room.clock.endsAt - now) } : null, // ส่งเวลาที่เหลือ ไม่ส่งเวลานาฬิกา (นาฬิกาเครื่องเพื่อนไม่ตรงกัน)
   };
   if (room.status === 'PLAYING' && room.round) {
-    base.round = getPlayerView(room.round, playerId);
+    const mine = room.draft && turnOwner(room.round) === playerId;
+    base.round = getPlayerView(room.draft && !mine ? room.draft.base : room.round, playerId);
+    if (mine) {
+      const before = new Set(room.draft.base.melds.flatMap((m) => m.cards).map((mc) => mc.card.id));
+      const cards = room.round.melds.flatMap((m) => m.cards).map((mc) => mc.card.id).filter((id) => !before.has(id));
+      base.round.draft = { steps: room.draft.moves.length, cards }; // ส่งให้เจ้าของคนเดียว
+    }
   }
   if (room.status === 'FINISHED') base.finalSummary = room.finalSummary;
   return base;

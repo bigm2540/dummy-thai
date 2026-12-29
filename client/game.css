@@ -262,3 +262,11 @@ dialog{padding:0;background:linear-gradient(#FFF8E6,#FBE7BE) padding-box,var(--w
 .recap{margin:0 0 16px;padding:10px 14px 12px;border-radius:12px;background:#FFF4DC;color:var(--ink);box-shadow:0 0 0 2px var(--ol)}.recap.fool{box-shadow:0 0 0 2px var(--ol),0 0 0 5px #B31D5E}
 .recap h3{font-size:18px;overflow-wrap:anywhere}.recap ol{display:grid;gap:8px;margin-top:8px;padding:0}.rs-board .recap ol>li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;list-style:none;background:none;box-shadow:none;border-radius:0;color:var(--ink)}.recap .minis{--cw:40px}
 .rs .lt.rd{background:#CFF3DF;color:#0B5E41}
+
+/* จัดไพ่ก่อนโชว์: ใบที่เพื่อนยังไม่เห็น = เส้นประ · ใบที่เพื่อนเพิ่งลง = กรอบเหลือง */
+.meld .card.pre{outline:2.5px dashed #FFE45C;outline-offset:-1px;filter:brightness(.93)}
+.meld .card.new{box-shadow:0 0 0 2px var(--ol),0 0 0 4.5px #FFE45C}
+.acts .btn.undo{-webkit-text-stroke:0;--a:#FFFBEF;--b:#F1DDB4;--e:#A9793F;color:var(--ink);background:linear-gradient(var(--a),var(--b));display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:0 1 auto;padding-inline:11px;position:relative}
+.btn.undo:hover:not(:disabled){background:#fff}.btn.undo .ico{width:19px;height:19px;flex:none}
+.btn.undo i{font-style:normal;position:absolute;right:-5px;top:-7px;min-width:20px;height:20px;border-radius:10px;display:grid;place-items:center;font-size:13px;line-height:1;background:#B3164F;color:#fff;box-shadow:0 0 0 2px var(--ol)}
+@media (max-width:760px){.land .acts .btn.undo{flex:none;width:46px;padding:0}.land .btn.undo span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.land .btn.undo .ico{width:23px;height:23px}}

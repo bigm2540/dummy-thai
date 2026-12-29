@@ -4,7 +4,7 @@ import { createNet } from './socket.js';
 import { esc } from './esc.js';
 import { goneState, hostNotice } from './peers.js';
 import { createSound } from './sound.js';
-import { cues, isTurn } from './cues.js';
+import { cues, isTurn, newEvents, justLaid } from './cues.js';
 import { knockName, sign, flat, isFool, tierOf, isShut, heroText, whyRank, recapItems } from './summary.js';
 import { createBubbles, emoteButtons, EMOTE_GAP_MS } from './chatter.js';
 import { createInstaller, INSTALL_HELP } from './install.js';
@@ -22,7 +22,7 @@ const ico = (id, c = '') => `<svg class="ico ${c}" aria-hidden="true"><use href=
 const SUIT = { S: 'โพดำ', H: 'โพแดง', D: 'ข้าวหลามตัด', C: 'ดอกจิก' }; const GLYPH = { S: '♠', H: '♥', D: '♦', C: '♣' };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-let view = null; let sel = new Set(); let order = []; let sort = 'set'; let busy = false; let seen = 0; let screen = '';
+let view = null; let sel = new Set(); let order = []; let sort = 'set'; let busy = false; let screen = '';
 let reveal = null; let revealTimer = 0; const prefs = { ...DEFAULT_PREFS };
 let offline = false; let entering = false; // เน็ตเราหลุด / กำลังเข้าห้อง
 let asked = new Set(); let goneTitle = ''; // เพื่อนหลุดเกินเวลาที่ขึ้นแผ่นไปแล้ว
@@ -207,7 +207,7 @@ function seat(id) {
 }
 function meld(m, can) { // can = แตะเพื่อฝากได้ (เปิดตัวช่วย: เฉพาะชุดที่ฝากได้จริง, ปิด: ทุกชุด)
   const cards = isValidSet(meldCards(m)) ? m.cards : m.cards.slice().sort((a, b) => byRank(a.card, b.card));
-  const inner = cards.map((mc) => card(mc.card, { by: mc.placedBy !== m.ownerId ? tint(mc.placedBy) : '' })).join('');
+  const inner = cards.map((mc) => card(mc.card, { cls: view.round.draft?.cards.includes(mc.card.id) ? 'pre' : fresh.has(mc.card.id) ? 'new' : '', by: mc.placedBy !== m.ownerId ? tint(mc.placedBy) : '' })).join('');
   return can ? `<button type="button" class="meld ${prefs.assist ? 'can' : 'tap'}" style="--n:${cards.length}" data-mid="${m.id}" aria-label="ฝากเข้าชุดของ${nameOf(m.ownerId)}">${inner}</button>` : `<div class="meld" style="--n:${cards.length}" data-mid="${m.id}">${inner}</div>`;
 }
 function owned(id, cans) {
@@ -217,6 +217,9 @@ function owned(id, cans) {
 
 // เตือนก่อนทิ้งเฉพาะทิ้งดัมมี่ · ทิ้งเต็มกับปี้ไม่เตือนไม่ใบ้ พลาดคือพลาด (รวมถึงตอนใกล้หมดเวลา)
 const warnDummy = (c, r) => discardRisk(c, r).names.includes('ทิ้งดัมมี่');
+// จัดไพ่ก่อนโชว์: ก้าวที่ลงในตานี้เห็นคนเดียว ย้อนได้จนกว่าจะทิ้งหรือน็อค
+const undoBtn = (r) => ['undo', `${ico('back')}<span>ย้อน</span>${r.draft.steps > 1 ? `<i aria-label="ย้อนได้ ${r.draft.steps} ครั้ง">${r.draft.steps}</i>` : ''}`, 'undo'];
+const SECRET = 'เพื่อนยังไม่เห็น จัดใหม่ได้จนกว่าจะทิ้ง'; const MUST = 'เกิดจากมือแล้ว ต้องลงต่อให้น็อค หรือกดย้อน';
 function plan() { // สรุปว่าตอนนี้ทำอะไรได้ → ใช้ทั้งปุ่มและข้อความนำทาง
   const r = view.round; const a = r.allowedActions; const mine = r.playerIds[r.currentSeat] === view.you && r.status === 'PLAYING';
   const s = selected(); const one = s.length === 1 ? s[0] : null;
@@ -226,20 +229,22 @@ function plan() { // สรุปว่าตอนนี้ทำอะไร�
   if (mine && !prefs.assist && (r.phase === 'DRAW' || r.yourHand.length > 1)) return planSolo(r, a, s, one);
   let hint = ''; const btns = [];
   const who = r.playerIds[r.currentSeat];
-  if (!mine) hint = P(who)?.connected === false ? `รอ ${nameOf(who)} กลับเข้าเกม` : `ตาของ ${nameOf(who)} ${r.phase === 'DRAW' ? 'กำลังเลือกจั่วหรือเกิด' : 'กำลังลงไพ่'}`;
+  if (!mine) hint = P(who)?.connected === false ? `รอ ${nameOf(who)} กลับเข้าเกม` : `ตาของ ${nameOf(who)} ${r.phase === 'DRAW' ? 'กำลังเลือกจั่วหรือเกิด' : 'กำลังจัดไพ่'}`;
   else if (r.phase === 'DRAW') {
     hint = r.lastTurn ? 'กองหมดแล้ว ตานี้เกิดแล้วน็อค หรือผ่านเพื่อจบรอบ' : prefs.assist && picks.length ? `จั่ว 1 ใบ หรือเกิดจากกองได้ ${picks.length} แบบ` : prefs.assist ? 'จั่ว 1 ใบ ใบในกองยังเข้าชุดไม่ได้' : 'จั่ว 1 ใบ หรือเกิดจากกองทิ้ง';
     btns.push(a.includes('PASS') ? ['pass', 'ผ่าน จบรอบ', ''] : ['draw', 'จั่ว', 'go']);
     btns.push(['pick', prefs.assist && !picks.length ? 'ยังเกิดไม่ได้' : 'เกิด', picks.some((o) => o.bonus) && prefs.assist ? 'hot' : '', prefs.assist && !picks.length]);
   } else if (r.yourHand.length === 1) {
-    hint = 'เหลือใบปิดใบเดียวแล้ว'; btns.push(['knock', 'น็อค!', 'knock']);
+    hint = r.draft ? 'เหลือใบปิดแล้ว น็อคได้เลย หรือย้อนไปจัดใหม่' : 'เหลือใบปิดใบเดียวแล้ว'; if (r.draft) btns.push(undoBtn(r)); btns.push(['knock', 'น็อค!', 'knock']);
   } else {
     if (chk.why) hint = chk.why;
     else if (chk.ok) hint = `ลง${chk.name} ${s.length} ใบได้`;
     else if (risk && !r.openedFromHand) hint = `ทิ้งใบนี้โดนทิ้งดัมมี่ −3${cans.length ? ' ฝากดีกว่า' : ''}`;
     else if (cans.length) hint = 'ใบนี้ฝากได้ แตะชุดที่มีกรอบบนโต๊ะ';
-    else if (r.openedFromHand) hint = 'เกิดจากมือแล้ว ต้องลงต่อให้น็อคในตานี้';
+    else if (r.openedFromHand) hint = MUST;
+    else if (r.draft && !one) hint = SECRET;
     else hint = one ? 'ทิ้งใบนี้ หรือเลือกเพิ่มให้ครบชุด' : 'เลือกไพ่เพื่อลงชุด ฝาก หรือทิ้ง 1 ใบ';
+    if (r.draft) btns.push(undoBtn(r));
     btns.push(['meld', chk.ok ? `เกิด${chk.name}` : 'เกิด', chk.ok ? 'go' : '', !chk.ok]);
     btns.push(['layoff', 'ฝาก', cans.length ? 'go' : '', !cans.length]);
     btns.push(['discard', risk ? 'ทิ้ง −3' : 'ทิ้ง', one ? (risk ? 'risk' : cans.length ? '' : 'go') : '', !one || r.openedFromHand]);
@@ -257,8 +262,8 @@ function planSolo(r, a, s, one) {
     return { ...base, hint, btns: [a.includes('PASS') ? ['pass', 'ผ่าน จบรอบ', ''] : ['draw', 'จั่ว', d.length ? '' : 'go'], ['pick', 'เกิด', 'go', !d.length || n < 3]] };
   }
   const lay = one && a.includes('LAYOFF');
-  const hint = r.openedFromHand ? 'เกิดจากมือแล้ว ต้องลงต่อให้น็อคในตานี้' : lay ? 'ทิ้งใบนี้ หรือแตะชุดบนโต๊ะเพื่อฝาก' : s.length ? `เลือกแล้ว ${s.length} ใบ` : 'เลือกไพ่เพื่อลงชุด ฝาก หรือทิ้ง 1 ใบ';
-  return { ...base, hint, cans: lay ? r.melds : [], btns: [['meld', 'เกิด', s.length >= 3 ? 'go' : '', s.length < 3], ['layoff', 'ฝาก', '', !lay], ['discard', 'ทิ้ง', one ? 'go' : '', !one || r.openedFromHand]] };
+  const hint = r.openedFromHand ? MUST : r.draft && !s.length ? SECRET : lay ? 'ทิ้งใบนี้ หรือแตะชุดบนโต๊ะเพื่อฝาก' : s.length ? `เลือกแล้ว ${s.length} ใบ` : 'เลือกไพ่เพื่อลงชุด ฝาก หรือทิ้ง 1 ใบ';
+  return { ...base, hint, cans: lay ? r.melds : [], btns: [...(r.draft ? [undoBtn(r)] : []), ['meld', 'เกิด', s.length >= 3 ? 'go' : '', s.length < 3], ['layoff', 'ฝาก', '', !lay], ['discard', 'ทิ้ง', one ? 'go' : '', !one || r.openedFromHand]] };
 }
 function layTo(card, m) {
   if (layoffTargets(card, view.round).some((q) => q.id === m)) act('LAYOFF', { cardId: card.id, meldId: m });
@@ -362,7 +367,7 @@ function snap() {
   return { at, seats, stock: $('.stock .back')?.getBoundingClientRect(), counts: snap.counts, turn: snap.turn };
 }
 function fly(b) {
-  const r = view.round; const prevCounts = snap.counts; const who = snap.turn; snap.counts = r.handCounts; snap.turn = r.playerIds[r.currentSeat];
+  const r = view.round; const prevCounts = snap.counts; const who = snap.turn; const drew = snap.left > r.stockCount; snap.left = r.stockCount; snap.counts = r.handCounts; snap.turn = r.playerIds[r.currentSeat];
   if (calm.matches || document.hidden) return;
   $$('.table [data-id]').forEach((e) => {
     const from = b.at[e.dataset.id] || (e.dataset.hand ? b.stock : b.seats[who]); if (!from) return;
@@ -371,7 +376,7 @@ function fly(b) {
     const far = !b.at[e.dataset.id] || Math.abs(dy) > 40;
     e.animate([{ transform: `translate(${dx}px,${dy}px) scale(${far ? from.width / to.width > 1.6 ? 1 : from.width / to.width : 1})`, zIndex: 9 }, { transform: 'none', zIndex: 9 }], { duration: far ? 340 : 180, easing: 'cubic-bezier(.2,.8,.25,1)' });
   });
-  if (prevCounts && who && who !== view.you && r.handCounts[who] === prevCounts[who] + 1 && b.stock) {
+  if (prevCounts && drew && who && who !== view.you && r.handCounts[who] === prevCounts[who] + 1 && b.stock) {
     const to = $(`.seat[data-pid="${who}"] .cnt`)?.getBoundingClientRect(); if (!to) return;
     const g = document.createElement('i'); g.className = 'back ghost'; Object.assign(g.style, { left: `${b.stock.left}px`, top: `${b.stock.top}px`, width: `${b.stock.width}px`, height: `${b.stock.height}px` });
     document.body.append(g); g.animate([{ transform: 'none' }, { transform: `translate(${to.left - b.stock.left}px,${to.top - b.stock.top}px) scale(.3)`, opacity: 0.6 }], { duration: 420, easing: 'cubic-bezier(.3,.7,.3,1)' }).onfinish = () => g.remove();
@@ -381,11 +386,18 @@ function fly(b) {
 // ---------- ป้ายแต้ม ----------
 const flashQ = []; let flashing = false;
 function flash(e) { flashQ.push(e); if (!flashing) nextFlash(); }
+// เพื่อนจัดไพ่เงียบๆ แล้วเปิดทีเดียวตอนจบตา จึงสรุปให้ว่าลงอะไรไป และไฮไลต์ใบใหม่บนโต๊ะสักพัก
+const kindOf = (m) => (isValidSet(meldCards(m)) ? 'ตอง' : 'เรียง');
+const playText = (sets, lay) => [sets.length === 1 ? `เกิด${kindOf(sets[0])}` : sets.length ? `เกิด ${sets.length} ชุด` : '', lay ? `ฝาก ${lay} ใบ` : ''].filter(Boolean).join(' ');
+const fresh = new Set(); let shineTimer = 0;
+function shine(ids) { fresh.clear(); ids.forEach((id) => fresh.add(id)); clearTimeout(shineTimer); shineTimer = setTimeout(() => { fresh.clear(); if (screen === 'table') refresh(); }, 6000); }
 function nextFlash() {
   const e = flashQ.shift(); const el = $('#flash'); if (!e || !view?.round) { flashing = false; el.className = ''; return; }
-  flashing = true; const d = deltas(e); const main = d.find((q) => q.id === e.by) || d[0]; const me = d.find((q) => q.id === view.you && q.id !== main.id);
+  flashing = true; const gone = () => { el.className = ''; setTimeout(nextFlash, 160); };
+  if (e.play) { const { by, sets, lay } = e.play; el.innerHTML = `<b>${nameOf(by)} ${playText(sets, lay)}</b>`; el.className = `on ${tint(by)}`; setTimeout(gone, flashQ.length ? 1400 : 1900); return; }
+  const d = deltas(e); const main = d.find((q) => q.id === e.by) || d[0]; const me = d.find((q) => q.id === view.you && q.id !== main.id);
   el.innerHTML = `<b>${nameOf(e.by)} ${esc(evName(e))}</b><span class="${tone(main.amount)}">${sign(main.amount)}</span>${me?.amount ? `<em>คุณ ${lossOf(e, me.id)}${sign(me.amount)}</em>` : ''}`;
-  el.className = `on ${tint(e.by)}`; setTimeout(() => { el.className = ''; setTimeout(nextFlash, 160); }, flashQ.length > 1 ? 1100 : 1900);
+  el.className = `on ${tint(e.by)}`; setTimeout(gone, flashQ.length > 1 ? 1100 : 1900);
 }
 
 // ---------- โมเมนต์ใหญ่ (จบรอบ / โชว์สเปโต 2 ใบ) ----------
@@ -512,6 +524,7 @@ async function copy(t, ok) {
   try { await navigator.clipboard.writeText(t); toast(ok); } catch { const a = document.createElement('textarea'); a.value = t; document.body.append(a); a.select(); const done = document.execCommand('copy'); a.remove(); toast(done ? ok : 'คัดลอกไม่ได้ ลองกดค้างที่ข้อความ'); }
 }
 const DO = {
+  undo: () => act('UNDO'),
   draw: () => { if (view.round.phase === 'DRAW') act('DRAW_STOCK'); }, pass: () => act('PASS'), pick: () => (prefs.assist ? pickSheet() : pickSolo()), assist: () => setPref('assist', !prefs.assist), sound: () => setPref('sound', !prefs.sound), speto: () => act('SHOW_SPETO'),
   meld: () => { const k = checkMeld(selected(), view.round); if (k.ok) act('MELD', { cardIds: selected().map((c) => c.id) }); else toast(k.why); },
   layoff: () => { if (!prefs.assist) { toast('แตะชุดบนโต๊ะที่จะฝากใบนี้'); return; } const c = selected()[0]; const t = layoffTargets(c, view.round); if (t.length === 1) act('LAYOFF', { cardId: c.id, meldId: t[0].id }); else openSheet('ฝากเข้าชุดไหน', `<div class="opts">${t.map((m) => `<button type="button" class="opt" data-lay="${m.id}" data-c="${c.id}"><span class="ot"><b>ชุดของ${nameOf(m.ownerId)}</b></span>${mini(tidy([...meldCards(m), c]), c.id)}</button>`).join('')}</div>`, 'pick'); },
@@ -596,7 +609,7 @@ app.addEventListener('lostpointercapture', (e) => { if (e.target === app) endDra
 addEventListener('blur', dropGhost); document.addEventListener('visibilitychange', () => { if (document.hidden) dropGhost(); });
 
 // ---------- วาด ----------
-function reset() { sel = new Set(); seen = 0; sort = 'set'; order = []; snap.counts = snap.turn = null; reveal = null; clearTimeout(revealTimer); flashQ.length = 0; moment.hide(); closeSheet(); }
+function reset() { sel = new Set(); fresh.clear(); sort = 'set'; order = []; snap.counts = snap.turn = snap.left = null; reveal = null; clearTimeout(revealTimer); flashQ.length = 0; moment.hide(); closeSheet(); }
 function toLobby() { Net.session.clear(); view = null; asked = new Set(); reset(); bubbles.clear(); lobby(); lockNet(); }
 function draw() { render(); if (drag.ghost && screen !== 'table') dropGhost(); lockNet(); paintClock(); bubbles.place(); }
 function render() {
@@ -656,7 +669,7 @@ function autoNews(prev, v) { // บอกทั้งวงว่าใครห
   if (me) { sfx('timeout'); sel = new Set(); }
 }
 // ---------- เน็ตเราหลุด ----------
-const NEEDS_NET = ['draw', 'pass', 'pick', 'meld', 'layoff', 'discard', 'knock', 'speto', 'start', 'next', 'ready', 'end', 'again', 'leave', 'endnow', 'gonewait', 'goneend', 'addbot', 'delbot', 'fillbots', 'lvl', 'emotes', 'emote'];
+const NEEDS_NET = ['draw', 'undo', 'pass', 'pick', 'meld', 'layoff', 'discard', 'knock', 'speto', 'start', 'next', 'ready', 'end', 'again', 'leave', 'endnow', 'gonewait', 'goneend', 'addbot', 'delbot', 'fillbots', 'lvl', 'emotes', 'emote'];
 function lockNet() {
   $('#net').hidden = !offline || screen === 'table'; // บนโต๊ะใช้แถบใต้แถบบนแทน
   if (offline) $$(NEEDS_NET.map((d) => `[data-do="${d}"]`).join()).forEach((b) => { b.disabled = true; });
@@ -706,12 +719,14 @@ Net.on('room:update', (v) => {
   const wasTable = screen === 'table'; const prev = view; view = v; if (sheet.classList.contains('pick')) closeSheet();
   const r = v.round; sel = new Set([...sel].filter((id) => r && [...r.yourHand, ...(r.phase === 'DRAW' ? r.discard : [])].some((c) => c.id === id)));
   if (r) {
-    const fresh = wasTable ? r.events.slice(seen) : []; seen = r.events.length;
-    const big = momentOf(fresh, v.lastSummary, v.you, nameOf); const ended = v.awaitingNextRound && wasTable && !reveal;
+    const news = wasTable && prev?.round ? newEvents(prev.round.events, r.events) : [];
+    const laid = wasTable ? justLaid(prev?.round, r, v.you) : null; if (laid) shine(laid.ids);
+    const big = momentOf(news, v.lastSummary, v.you, nameOf); const ended = v.awaitingNextRound && wasTable && !reveal;
     const toSummary = () => { reveal = 'done'; if (view?.awaitingNextRound) draw(); };
     if (ended) { reveal = 'on'; if (!sheet.classList.contains('peergone')) closeSheet(); } // แผ่นที่เปิดค้างจะบังโมเมนต์
     if (big) bigMoment(big, ended ? toSummary : null);
-    fresh.filter((e) => !big || (big.live && e.type !== 'SHOW_SPETO')).forEach(flash);
+    if (laid?.done && !big) flash({ play: laid });
+    news.filter((e) => !big || (big.live && e.type !== 'SHOW_SPETO')).forEach(flash);
     if (!big && ended) revealTimer = setTimeout(toSummary, 1500);
     preloadMoments();
   }

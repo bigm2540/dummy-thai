@@ -36,9 +36,9 @@ export function createGameServer(io, { now = Date.now, rng } = {}) {
   }
 
   // ส่ง view เฉพาะตัวให้แต่ละผู้เล่นในห้อง (กันโกง — ไพ่ลับไม่ปนกัน)
-  function send(room) {
+  function send(room, only = null) {
     for (const [pid, sid] of conns.get(room.code) ?? []) {
-      io.to(sid).emit('room:update', rm.getRoomView(room, pid));
+      if (!only || pid === only) io.to(sid).emit('room:update', rm.getRoomView(room, pid));
     }
   }
 
@@ -260,7 +260,8 @@ export function createGameServer(io, { now = Date.now, rng } = {}) {
       if (!r) throw new Error('ไม่พบห้อง');
       rm.applyAction(r, socket.data.playerId, type, payload ?? {});
       reply(cb, true);
-      broadcast(r.code);
+      if (rm.isPrivateStep(type)) send(r, socket.data.playerId); // กำลังจัดไพ่: เพื่อนไม่ได้รับสัญญาณใดๆ (ตาไม่เปลี่ยน นาฬิกาเดิมยังเดินอยู่)
+      else broadcast(r.code);
     });
 
     // อิโมจิ/คำพูดด่วน: ไม่เก็บลงห้อง ไม่แตะสถานะเกม แค่กระจายรหัสให้ทั้งวง
