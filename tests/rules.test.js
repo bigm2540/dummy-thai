@@ -56,6 +56,14 @@ test('pickOptions: ตัวอย่างผู้ใช้ เก็บได
   assert.deepEqual(opts[0].gain.map((x) => x.id), ['HJ', 'H9']);
 });
 
+test('pickOptions: ชุดเต็มในกองยกมาเกิดเลยไม่ได้ ต้องมีไพ่ในมือร่วม', () => {
+  const pile = cs('H5', 'H6', 'H7');
+  assert.deepEqual(rules.pickOptions(round({ yourHand: cs('SK', 'DK'), discard: pile })), []);
+  const opts = rules.pickOptions(round({ yourHand: cs('H8', 'S5', 'D5', 'SK'), discard: pile }));
+  assert.ok(opts.length && opts.every((o) => o.plan.meldCardIds.some((id) => ['H8', 'S5', 'D5'].includes(id))));
+  assert.ok(opts.some((o) => o.cards.map((x) => x.id).sort().join() === 'D5,H5,S5')); // จัดเป็นตอง 5 ก็ได้
+});
+
 test('finishStep: บอกก้าวต่อไปจนเหลือใบเดียว หรือ null ถ้าทางตัน', () => {
   assert.deepEqual(rules.finishStep(cs('SK'), []), { done: true });
   assert.equal(rules.finishStep(cs('SK', 'S9'), []), null);

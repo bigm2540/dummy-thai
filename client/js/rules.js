@@ -34,7 +34,7 @@ export function pickOptions(r) {
       const extra = m.filter((c) => c.id !== target.id);
       const gain = without(above, extra);
       const fromHand = extra.filter((c) => !inAbove.has(c.id)).length;
-      if (hand.length - fromHand + gain.length < 1) continue;
+      if (!fromHand || hand.length - fromHand + gain.length < 1) continue;
       const bonus = m.reduce((s, c) => s + (c.id === r.headId ? 3 : 0) + (isSpeto(c) ? 3 : 0), 0);
       out.push({ i, target, cards: m, gain, bonus, head: m.some((c) => c.id === r.headId), speto: m.some(isSpeto), plan: { meldCardIds: extra.map((c) => c.id) } });
     }

@@ -1,7 +1,7 @@
 // กติกาแบบมีภาพ: ตัวอย่างไพ่ทุกชุดต้องได้ผลตรงกับกติกาจริงของเซิร์ฟเวอร์
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SETS, FOOL_CASES, PEE, TABS, rulebook } from '../client/js/rulebook.js';
+import { SETS, FOOL_CASES, FULL_CASES, PEE, TABS, rulebook } from '../client/js/rulebook.js';
 import { startRound, pickDiscard, layoff, discard, knock } from '../server/game/round.js';
 import { buildDeck } from '../server/game/deck.js';
 import { isValidMeld } from '../server/game/meld.js';
@@ -36,6 +36,14 @@ test('ตัวอย่างโง่ทุกแบบ เล่นผ่า�
     const e = s.events.find((q) => q.type === 'KNOCK_NGOH');
     assert.equal(!!e, x.fool, x.text);
     if (e) assert.equal(s.foolPickup.fool, 'A');
+  }
+});
+
+test('ตัวอย่างเกิดจากชุดเต็ม: ต้องมีไพ่ในมือร่วม และจัดเป็นชุดอื่นได้', () => {
+  for (const x of FULL_CASES) {
+    const s = table('H5 H6', 'H7', x.hand);
+    if (x.ok) { pick(s, x.take, x.meld); assert.equal(s.melds.length, 1, x.text); }
+    else assert.throws(() => pick(s, x.take, x.meld), /ไพ่ในมือ/, x.text);
   }
 });
 

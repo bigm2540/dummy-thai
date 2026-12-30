@@ -119,12 +119,12 @@ export function passTurn(s, pid, rng = Math.random) {
 
 // เก็บกอง: ขุดกองทิ้งจาก targetIndex — ใบเป้าหมายต้องเอาไปเกิดเป็นชุดของตัวเองทันที, ที่เหลือเข้ามือ
 // ฝากจากกองตรงๆ ไม่ได้ (แม้เกิดแล้ว) — ใบที่ติดมือค่อยฝากทีหลังด้วย layoff()
+// ชุดที่เกิดต้องมีไพ่จากมืออย่างน้อย 1 ใบ เก็บชุดที่อยู่ในกองล้วนๆ (เช่นที่เพิ่งทิ้งเต็ม) ไปเกิดไม่ได้
 // plan: { meldCardIds: [...] } ไพ่ที่เอามาเกิดร่วมกับ target
 export function pickDiscard(s, pid, targetIndex, plan = {}) {
   requireTurn(s, pid);
   requirePhase(s, 'DRAW');
   if (!plan.meldCardIds) throw new Error('เก็บจากกองต้องเอาใบนั้นมาเกิดก่อน แล้วค่อยฝากใบที่ติดมา');
-  s.playerStates[pid].hasPlayed = true; // เริ่มเล่นตาตัวเอง → หมดสิทธิ์โชว์สเปโต
   const topId = s.discard[s.discard.length - 1]?.id; // ใบบนสุด (ใบที่ทิ้งล่าสุด) — ใช้ตัดสินโง่
   const { target, picked, remaining } = digDiscard(s.discard, targetIndex);
 
@@ -139,10 +139,12 @@ export function pickDiscard(s, pid, targetIndex, plan = {}) {
   });
   const cards = [target, ...meldExtra];
   if (!isValidMeld(cards)) throw new Error('ไพ่ที่ขุดประกอบเป็นชุดไม่ได้');
+  if (!fromHand.length) throw new Error('ต้องมีไพ่ในมือร่วมเกิดอย่างน้อย 1 ใบ');
   const pickedUnused = picked.filter((c) => !plan.meldCardIds.includes(c.id));
   if (s.hands[pid].length - fromHand.length + pickedUnused.length < 1) {
     throw new Error('ต้องเหลือใบปิดอย่างน้อย 1 ใบ — ถ้าจะลงหมดให้น็อค');
   }
+  s.playerStates[pid].hasPlayed = true; // เริ่มเล่นตาตัวเอง → หมดสิทธิ์โชว์สเปโต
   s.discard = remaining;
   takeFromHand(s, pid, fromHand);
   s.hands[pid].push(...pickedUnused);

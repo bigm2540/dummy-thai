@@ -128,10 +128,10 @@ test('ทิ้งเต็ม: ชุดที่มีใบคั่น ค�
   const s = startRound({ playerIds: P });
   s.phase = 'ACTION'; s.currentSeat = 0;
   s.discard = cs('S7', 'H7', 'DK');
-  s.hands.A = cs('D7', 'S2'); s.hands.B = cs('C9', 'H4');
+  s.hands.A = cs('D7', 'S2'); s.hands.B = cs('C7', 'H4');
   discard(s, 'A', 'D7');
-  pickDiscard(s, 'B', 0, { meldCardIds: ['H7', 'D7'] });
-  assert.deepEqual(s.hands.B.map((x) => x.id).sort(), ['C9', 'DK', 'H4']);
+  pickDiscard(s, 'B', 0, { meldCardIds: ['H7', 'D7', 'C7'] }); // C7 จากมือ
+  assert.deepEqual(s.hands.B.map((x) => x.id).sort(), ['DK', 'H4']);
 });
 
 test('ทิ้งปกติ: ไม่เข้าชุดบนโต๊ะ/กองทิ้ง → ไม่มีโทษ', () => {
@@ -406,6 +406,26 @@ test('เก็บ A มาเกิดตองก่อน แล้ว 9♥ �
     layoff(s, 'B', 'H9', 'm1');
     assert.deepEqual(s.melds[0].cards.map((mc) => mc.card.id), ['H6', 'H7', 'H8', 'H9']);
   }
+});
+
+test('เก็บชุดเต็มในกองมาเกิดโดยไม่มีไพ่ในมือร่วม → ปฏิเสธ และ state ไม่เปลี่ยน', () => {
+  const s = startRound({ playerIds: P });
+  Object.assign(s, { phase: 'DRAW', currentSeat: 0, headId: 'X0', discard: cs('H5', 'H6', 'H7') });
+  s.hands.A = cs('H8', 'SK');
+  const before = structuredClone(s);
+  assert.throws(() => pickDiscard(s, 'A', 0, { meldCardIds: ['H6', 'H7'] }), /ไพ่ในมือ/);
+  assert.deepEqual(s, before);
+  pickDiscard(s, 'A', 0, { meldCardIds: ['H6', 'H7', 'H8'] }); // มีไพ่ในมือร่วม → เกิดได้
+  assert.equal(s.melds[0].cards.length, 4);
+});
+
+test('ติดมาเข้ามือแล้ว ชุดที่เคยเต็มในกองลงต่อได้', () => {
+  const s = startRound({ playerIds: P });
+  Object.assign(s, { phase: 'DRAW', currentSeat: 0, headId: 'X0', discard: cs('C9', 'H5', 'H6', 'H7') });
+  s.hands.A = cs('H9', 'D9', 'SK');
+  pickDiscard(s, 'A', 0, { meldCardIds: ['H9', 'D9'] });
+  meld(s, 'A', ['H5', 'H6', 'H7']);
+  assert.deepEqual(s.hands.A.map((x) => x.id), ['SK']);
 });
 
 test('ต้องเหลือใบปิด ≥1: เกิด/ฝาก จนมือเหลือ 0 → ปฏิเสธ', () => {

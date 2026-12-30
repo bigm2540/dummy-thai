@@ -273,7 +273,7 @@ function layTo(card, m) {
 function pickSolo() {
   const r = view.round; const ids = [...dug(), ...selected()].map((c) => c.id); const first = dug()[0].id;
   const o = pickOptions(r).find((q) => q.target.id === first && q.cards.length === ids.length && q.cards.every((c) => ids.includes(c.id)));
-  if (o) act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); else toast('ไพ่ที่เลือกยังลงเป็นตองหรือเรียงไม่ได้');
+  if (o) act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); else toast(selected().length ? 'ไพ่ที่เลือกยังลงเป็นตองหรือเรียงไม่ได้' : 'ต้องเลือกไพ่ในมือร่วมเกิดอย่างน้อย 1 ใบ');
 }
 
 // ปุ่มเพิ่งสลับที่: หรี่ปุ่มที่ย้อนไม่ได้ไว้ครู่หนึ่ง แตะเบิ้ลจะได้ไม่เผลอจั่ว จบรอบ หรือน็อค
