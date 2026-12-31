@@ -1,7 +1,7 @@
 // กันแตะเบิ้ล: แตะ "ย้อน" หรือ "เกิด" รัวแค่ไหนก็ต้องไม่จั่ว ไม่จบรอบ ไม่น็อค
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTapGuard, createStepGuard, SWAP_MS, STEP_MS } from '../client/js/taps.js';
+import { createTapGuard, createStepGuard, SWAP_MS, STEP_MS, SPOT_MS } from '../client/js/taps.js';
 import { foldOwn } from '../client/js/cues.js';
 
 const mk = () => { let t = 1000; const g = createTapGuard(() => t); return { g, go: (ms) => { t += ms; } }; };
@@ -40,4 +40,20 @@ test('แตะ "ไปต่อ" ซ้ำช้าๆ ไม่ไปโดน
   let t = 0; const g = createStepGuard(() => t); g.step();
   for (let i = 0; i < 6; i++) { t += 550; for (const n of ['next', 'end', 'endnow', 'goneend', 'ready', 'cont', 'lot']) assert.equal(g.soon(n), true, `${n} ครั้งที่ ${i}`); }
   assert.equal(g.soon('sound'), false); t += STEP_MS; assert.equal(g.soon('end'), false);
+});
+test('แตะซ้ำจุดเดิมทุก 1 วินาที ไม่ไปโดนปุ่มจบแมตช์ แจกรอบใหม่ หรือแชท', () => {
+  let t = 0; const g = createStepGuard(() => t); g.tap(250, 800); g.step();
+  for (let i = 0; i < 6; i++) { t += 1000; for (const n of ['end', 'endnow', 'goneend', 'next', 'emotes']) assert.equal(g.soon(n, 262, 790), true, `${n} ครั้งที่ ${i}`); }
+  assert.equal(g.soon('end', 100, 800), false); // ปุ่มคนละจุดกดได้ปกติ
+  assert.equal(g.soon('sound', 250, 800), false);
+  t += SPOT_MS; assert.equal(g.soon('end', 250, 800), false); // หยุดแตะแล้วกดได้
+});
+test('เปลี่ยนหน้าโดยไม่ได้แตะ หรือกดด้วยคีย์บอร์ด: ไม่กันตามจุด', () => {
+  let t = 0; const g = createStepGuard(() => t); g.tap(250, 800); t += SPOT_MS; g.step(); t += STEP_MS;
+  assert.equal(g.soon('end', 250, 800), false);
+  g.tap(0, 0); g.step(); t += STEP_MS; assert.equal(g.soon('end', 0, 0), false);
+});
+test('การ์ดคว่ำ: แตะรัวตั้งแต่หน้าขึ้น ใบต้องติดเมื่อครบช่วงกัน', () => {
+  let t = 0; const g = createStepGuard(() => t); g.step();
+  t = 100; assert.equal(g.soon('lot'), true); t = 700; assert.equal(g.soon('lot'), true); t = 1300; assert.equal(g.soon('lot'), false);
 });

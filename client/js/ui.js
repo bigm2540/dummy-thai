@@ -597,7 +597,7 @@ const DO = {
   sort: () => { sort = { set: 'suit', suit: 'rank', rank: prefs.assist ? 'set' : 'suit', own: prefs.assist ? 'set' : 'suit' }[sortNow()]; draw(); },
   menu: menuSheet, rules: () => rulesSheet(), rtab: (t) => { rulesSheet(t.dataset.rt); $(`[data-rt=${t.dataset.rt}]`, sheet)?.focus({ preventScroll: true }); sheet.scrollTop = 0; }, close: closeSheet, score: () => openSheet('แต้มในวง', scoreHtml(), 'tallys'),
   start: () => send('room:start'), next: (t) => { t.disabled = true; reset(); send('round:next').then((ok) => { if (!ok) t.disabled = false; }); }, ready: () => send('round:ready'), end: () => DO.askend(), again: () => { reset(); send('room:newMatch'); },
-  askend: () => { steps.step(); openSheet('จบแมตช์ตอนนี้?', `<p>${endNote()}</p><div class="stack"><button class="btn go" data-do="close">เล่นต่อ</button><button class="btn risk" data-do="endnow">จบแมตช์</button></div>`); },
+  askend: () => { steps.step(); openSheet('จบแมตช์ตอนนี้?', `<p>${endNote()}</p><div class="stack"><button class="btn risk" data-do="endnow">จบแมตช์</button><button class="btn go" data-do="close">เล่นต่อ</button></div>`); },
   endnow: () => { closeSheet(); send('room:close'); },
   addbot: () => send('bot:add', { level: 'mid' }), delbot: (t) => send('bot:remove', { id: t.dataset.who }),
   fillbots: async () => { for (let k = 4 - view.players.length; k > 0; k--) if (!await send('bot:add', { level: 'mid' })) return; },
@@ -616,9 +616,11 @@ const DO = {
   copy: () => copy(link(), 'คัดลอกลิงก์แล้ว ส่งให้เพื่อนได้เลย'), copysum: () => copy(sumText(), 'คัดลอกสรุปแล้ว'),
   share: async () => { if (navigator.share) { try { await navigator.share({ title: 'ดัมมี่ไทย', text: `มาเล่นดัมมี่กัน ห้อง ${view.code}`, url: link() }); return; } catch (e) { if (e.name === 'AbortError') return; } } DO.copy(); },
 };
+// จดจุดที่แตะก่อนตัวอื่น (รวมปุ่มบนภาพใหญ่) เพื่อรู้ว่าแตะไหนที่พาเปลี่ยนหน้า
+document.addEventListener('click', (e) => steps.tap(e.clientX, e.clientY), true);
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-do],[data-tab],[data-hand],[data-dig],button[data-mid],[data-grp],[data-opt],[data-lay]'); if (!t || t.disabled) return; const d = t.dataset;
-  if (d.do) { if (steps.soon(d.do)) return; if (!t.closest('.acts') || live(d.do)) DO[d.do](t); } else if (d.tab) { form.tab = d.tab; lobby(); $(`[data-tab="${d.tab}"]`).focus(); }
+  if (d.do) { if (steps.soon(d.do, e.clientX, e.clientY)) return; if (!t.closest('.acts') || live(d.do)) DO[d.do](t); } else if (d.tab) { form.tab = d.tab; lobby(); $(`[data-tab="${d.tab}"]`).focus(); }
   else if (d.hand) { if (drag.just) return; sel.has(d.hand) ? sel.delete(d.hand) : sel.add(d.hand); sfx('tap'); draw(); }
   else if (d.dig) { const r = view.round; if (r.playerIds[r.currentSeat] !== view.you) toast('รอถึงตาคุณก่อน'); else if (r.phase !== 'DRAW') toast('เกิดจากกองได้ก่อนจั่วเท่านั้น'); else if (prefs.assist) pickSheet(+d.dig); else { const { id } = r.discard[+d.dig]; sel.has(id) ? sel.delete(id) : sel.add(id); draw(); } }
   else if (d.opt) { const o = pickOptions(view.round)[+d.opt]; act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); }
@@ -778,7 +780,7 @@ function syncGone() {
   if (!fresh && !(open && title !== goneTitle)) return;
   goneTitle = title;
   steps.step(); // แผ่นนี้เด้งขึ้นเอง นิ้วที่กำลังแตะปุ่มข้างล่างต้องไม่ไปโดน "จบแมตช์"
-  openSheet(title, '<p>รอให้เพื่อนกลับมา หรือจบแมตช์แล้วสรุปยอดจากรอบที่จบแล้ว</p><div class="stack"><button class="btn go" data-do="gonewait">รอต่อ</button><button class="btn risk" data-do="goneend">จบแมตช์</button></div>', 'peergone');
+  openSheet(title, '<p>รอให้เพื่อนกลับมา หรือจบแมตช์แล้วสรุปยอดจากรอบที่จบแล้ว</p><div class="stack"><button class="btn risk" data-do="goneend">จบแมตช์</button><button class="btn go" data-do="gonewait">รอต่อ</button></div>', 'peergone');
   lockNet();
 }
 let hostMark = ''; try { hostMark = sessionStorage.getItem('dummy-host') || ''; } catch { /* ใช้ค่าในหน่วยความจำ */ }
