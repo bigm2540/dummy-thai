@@ -21,6 +21,7 @@ export function createGameServer(io, { now = Date.now, rng } = {}) {
   const hostTimers = new Map();   // `${code}:${pid}` -> Timeout (รอโอนสิทธิ์ host)
   const turnTimers = new Map();   // code -> Timeout (หมดเวลาต่อตา ห้องละ 1 ตัว)
   const emptyTimers = new Map();  // code -> Timeout (ทุกคนหลุด รอลบห้อง)
+  const lotTimers = new Map();    // code -> Timeout (แต้มเท่ากัน: ระบบเลือกการ์ดให้คนถัดไป ห้องละ 1 ตัว)
   const botTimers = new Map();    // code -> Timeout (ก้าวถัดไปของบอท ห้องละ 1 ตัว)
 
   const keyOf = (code, pid) => `${code}:${pid}`;
@@ -50,6 +51,7 @@ export function createGameServer(io, { now = Date.now, rng } = {}) {
     watchEmpty(room);
     armTurn(room);
     armBot(room);
+    armLots(room);
     send(room);
   }
 
@@ -62,6 +64,7 @@ export function createGameServer(io, { now = Date.now, rng } = {}) {
     clearTimer(turnTimers, code);
     clearTimer(emptyTimers, code);
     clearTimer(botTimers, code);
+    clearTimer(lotTimers, code);
     for (const timers of [graceTimers, hostTimers]) {
       for (const k of timers.keys()) if (k.startsWith(`${code}:`)) clearTimer(timers, k);
     }
@@ -125,6 +128,25 @@ export function createGameServer(io, { now = Date.now, rng } = {}) {
       console.error(`บอทเดินไม่สำเร็จ (ห้อง ${room.code}):`, e);
       send(room); // ไม่ตั้งใหม่ กันวนรัว (host ยังกดจบแมตช์ได้)
     }
+  }
+
+  // แต้มเท่ากัน: ปลุกเมื่อถึงคิวที่ระบบต้องเลือกการ์ดแทน (บอท/คนหลุด/หมดเวลา)
+  function armLots(room) {
+    clearTimer(lotTimers, room.code);
+    const next = rm.nextLot(room);
+    if (!next) return;
+    const { round } = room;
+    lotTimers.set(room.code, setTimeout(() => {
+      lotTimers.delete(room.code);
+      if (rooms.get(room.code) !== room || room.round !== round || round.status !== 'LOTS' || room.status !== 'PLAYING') return;
+      try {
+        rm.autoLot(room, next.pid);
+        broadcast(room.code);
+      } catch (e) {
+        console.error(`เลือกการ์ดแทนไม่สำเร็จ (ห้อง ${room.code}):`, e);
+        send(room); // ไม่ตั้งใหม่ กันวนรัว
+      }
+    }, next.ms));
   }
 
   function clearGrace(code, pid) {
@@ -204,10 +226,10 @@ export function createGameServer(io, { now = Date.now, rng } = {}) {
       }
     });
 
-    on('room:create', ({ name, moneyRate, turnSeconds, bots }, cb) => {
+    on('room:create', ({ name, moneyRate, turnSeconds, ngohRule, bots }, cb) => {
       if (bots !== undefined && !validBots(bots)) throw new Error('ข้อมูลบอทไม่ถูกต้อง'); // ตรวจก่อนเก็บห้อง
       const settings = { ...rm.DEFAULT_SETTINGS, turnSeconds: rm.cleanTurnSeconds(turnSeconds) };
-      const r = rm.createRoom({ hostName: name, moneyRate, settings });
+      const r = rm.createRoom({ hostName: name, moneyRate, ngohRule, settings });
       for (const level of bots ?? []) rm.addBot(r, level);
       if (r.players.length === rm.MAX_PLAYERS) rm.startGame(r, { rng }); // เล่นคนเดียวกับบอท 3 → แจกเลย
       rooms.set(r.code, r);
@@ -343,5 +365,5 @@ export function createGameServer(io, { now = Date.now, rng } = {}) {
     });
   });
 
-  return { rooms, conns, graceTimers, hostTimers, turnTimers, emptyTimers, botTimers, broadcast, destroyRoom };
+  return { rooms, conns, graceTimers, hostTimers, turnTimers, emptyTimers, botTimers, lotTimers, broadcast, destroyRoom };
 }

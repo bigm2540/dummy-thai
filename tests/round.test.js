@@ -8,6 +8,7 @@ import {
 import { getPlayerView } from '../server/game/playerView.js';
 import { isZeroSum } from '../server/game/scoring.js';
 import { buildDeck } from '../server/game/deck.js';
+import { drawLots } from './lots-helper.js';
 
 // แจกไพ่ตายตัว (สำรับไม่สับ) — สำรับสุ่มทำให้บางรอบใบหัว/สเปโตไปชนกับสิ่งที่เทสตั้งไว้
 const startRound = (opts) => dealRound({ deck: buildDeck(), ...opts });
@@ -712,6 +713,7 @@ test('ไม่โง่: น็อคด้วยการจั่วกอง
   s.hands.C = cs('SA'); s.playerStates.C = { hasMelded: true, firstMeldTurn: 1 };
   s.hands.D = cs('DK'); s.playerStates.D = { hasMelded: true, firstMeldTurn: 1 };
   knock(s, 'A', 'SK', () => 0);
+  drawLots(s);
   assert.ok(s.events.some((e) => e.type === 'KNOCK'));
   assert.ok(!s.events.some((e) => e.type === 'KNOCK_NGOH'));
 });
@@ -798,6 +800,7 @@ test('ตาสุดท้าย: เก็บกองแล้วทิ้ง
   assert.equal(s.phase, 'ACTION');
   ['A','C','D'].forEach((id) => { s.hands[id] = cs('S2'); s.playerStates[id] = { hasMelded: true, firstMeldTurn: 1 }; });
   discard(s, 'B', 'SK');                          // ทิ้ง (ไม่น็อค) → จบรอบ
+  drawLots(s);                                    // A C D แต้มเท่ากัน
   assert.equal(s.status, 'ENDED');
   assert.ok(s.events.some((e) => e.type === 'STOCK_OUT'));
   assert.ok(isZeroSum(totals(s)));
@@ -857,7 +860,7 @@ test('กองหมด: ผู้ชนะถือสเปโต(ไม่�
   assert.ok(isZeroSum(totals(s)));
 });
 
-test('กองหมด: แต้มเท่ากัน → สุ่มผู้ชนะ (rng คุมได้)', () => {
+test('กองหมด: แต้มเท่ากัน → เลือกการ์ดหาผู้ชนะ', () => {
   const mk = () => {
     const s = startRound({ playerIds: P });
     s.headId = 'X0'; s.phase = 'DRAW'; s.currentSeat = 0; s.turnNo = 15; s.stock = []; s.lastTurn = true;
@@ -869,8 +872,10 @@ test('กองหมด: แต้มเท่ากัน → สุ่มผ�
   };
   const a = mk(); passTurn(a, 'A', () => 0.9);
   const b = mk(); passTurn(b, 'A', () => 0.1);
+  assert.equal(a.status, 'LOTS'); assert.equal(a.winnerId, null);
+  drawLots(a); drawLots(b);
   assert.ok(isZeroSum(totals(a))); assert.ok(isZeroSum(totals(b)));
-  assert.ok(a.winnerId && b.winnerId);            // มีผู้ชนะเสมอ (สุ่มจากคู่ที่เท่า)
+  assert.ok(a.winnerId && b.winnerId);            // มีผู้ชนะเสมอ
 });
 
 test('knock type: น็อคมืด (เกิดครั้งแรกตานี้) + น็อคสี (ดอกเดียวล้วน)', () => {
@@ -915,6 +920,7 @@ const assertFool = (s) => {
   assert.ok(isZeroSum(totals(s)));
 };
 const assertNormalKnock = (s) => {
+  drawLots(s); // คนอื่นถือไพ่เท่ากันหมดในฉากนี้
   assert.ok(s.events.some((e) => e.type === 'KNOCK'));
   assert.ok(!s.events.some((e) => e.type === 'KNOCK_NGOH'));
   assert.equal(s.direction, 1);

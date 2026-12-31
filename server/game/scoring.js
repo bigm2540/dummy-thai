@@ -13,9 +13,16 @@ export const DEFAULT_CONFIG = Object.freeze({
   spetoLayoffSelf: 1,                             // ฝากเข้าชุดตัวเอง (คนอื่นจ่ายคนละ)
   tingPenalty: 1,                                 // ทิ้งดัมมี่/เต็ม (คนทิ้งจ่ายคนอื่นคนละ)
   peeBoth: 2, peeSingle: 1,                        // ปี้ (คนทิ้งจ่ายคนอื่นคนละ)
+  ngohRule: 'all',                                // คนโง่จ่ายแบบไหน (ดู NGOH_RULES) ตั้งตอนสร้างห้อง
+  ngohEach: 1,                                    // แบบ each: คนโง่จ่ายคนอื่นคนละ (ไม่คูณตามแบบน็อค)
   amSpeto: 1,                                     // อมสเปโต (ผู้อมจ่ายคนอื่นคนละ ต่อ 1 ใบ)
   moneyRate: 1,                                   // บาทต่อคะแนน
 });
+
+// all = คนโง่จ่ายแทนทั้งวง คนอื่นไม่เสีย
+// each = คนโง่จ่ายคนอื่นคนละแต้มเหมือนปี้ แล้วทุกคนยังเสียน้อย/กลาง/มากตามแต้มสุทธิเหมือนน็อคปกติ
+export const NGOH_RULES = Object.freeze(['all', 'each']);
+export const cleanNgohRule = (v) => (NGOH_RULES.includes(v) ? v : DEFAULT_CONFIG.ngohRule);
 
 // ---------- แต้มไพ่ (สำหรับจัดอันดับ) ----------
 
@@ -67,9 +74,9 @@ export function payOne(fromId, toId, amount) {
   ];
 }
 
-// เรียง net มาก→น้อย · เสมอ → จับสลากคนละใบก่อนเรียง ทุกคนมีโอกาสเท่ากันแม้เสมอกัน 3-4 คน
+// เรียง net มาก→น้อย · เสมอ → ดูการ์ดที่แต่ละคนเปิดได้ (lot น้อยกว่า = อยู่หน้า) · ไม่มีการ์ด → จับสลากให้ ทุกคนมีโอกาสเท่ากันแม้เสมอกัน 3-4 คน
 export function sortByNet(list, rng = Math.random) {
-  return list.map((l) => ({ l, lot: rng() })).sort((a, b) => b.l.net - a.l.net || a.lot - b.lot).map((x) => x.l);
+  return list.map((l) => ({ l, lot: l.lot ?? rng() })).sort((a, b) => b.l.net - a.l.net || a.lot - b.lot).map((x) => x.l);
 }
 
 // ---------- จัดอันดับผู้แพ้ ----------

@@ -85,6 +85,7 @@ export function startRound({ playerIds, dealerSeat = 0, direction = 1, config = 
     hands,
     playerStates,
     status: 'PLAYING',
+    lots: null,        // แต้มเท่ากันตอนจบรอบ → รอคนที่เท่ากันกดเลือกการ์ด (ดู "แต้มเท่ากัน")
     winnerId: null,
     events: [],
     config,
@@ -380,57 +381,112 @@ export function knock(s, pid, faceDownCardId, rng = Math.random) {
     forcedBig: !s.playerStates[id].hasMelded, // มืด = ไม่เกิดเลย → เสียมาก
   }));
 
-  // โง่: ตานี้คนน็อคหยิบใบที่เพิ่งถูกทิ้งใบเดียวไปเกิด → คนทิ้งใบนั้นจ่ายแทนทั้งวง + วนทิศ
-  const ngoh = s.foolPickup && s.foolPickup.knocker === pid && s.foolPickup.turnNo === s.turnNo;
-  if (ngoh) {
+  // โง่: ตานี้คนน็อคหยิบใบที่เพิ่งถูกทิ้งใบเดียวไปเกิด → คนทิ้งใบนั้นจ่ายตาม config.ngohRule + วนทิศ
+  const f = s.foolPickup;
+  const ngoh = f && f.knocker === pid && f.turnNo === s.turnNo ? { fool: f.fool, card: f.card, meld: f.meld } : null;
+  closeRound(s, { type: 'KNOCK', by: pid, knockType, closeCard: faceDown, ngoh, list: losers }, rng);
+  return s;
+}
+
+// กองจั่วหมด ไม่มีคนน็อค → คนแต้มสุทธิสูงสุดชนะ (ไล่อันดับเหมือนน็อคปกติ ×1)
+// อมสเปโต: ทุกคนที่ถือ รวมผู้ชนะ (ไม่ได้เกิด=เสียอม)
+function endRoundStockOut(s, rng = Math.random) {
+  const list = s.playerIds.map((id) => ({
+    id,
+    net: score.playerNet({ melded: cardsPlacedBy(s, id), hand: s.hands[id] }, s.headId),
+    forcedBig: !s.playerStates[id].hasMelded,
+  }));
+  closeRound(s, { type: 'STOCK_OUT', by: null, knockType: 'normal', closeCard: null, ngoh: null, list }, rng);
+}
+
+// ---------- แต้มเท่ากัน: คนที่เท่ากันกดเลือกการ์ดคว่ำคนละใบ ----------
+// end = เรื่องจบรอบที่ยังไม่คิดแต้ม · s.lots = { end, groups } · status = 'LOTS' จนทุกคนเลือกครบ แล้วจึงคิดแต้มเป็น 'ENDED'
+// การ์ดเป็นสำรับแยก เลขไม่ซ้ำกันในกลุ่ม จึงไม่มีทางเท่ากันอีก · ใบใหญ่กว่าชนะ/เสียน้อยกว่า
+export const LOT_CARDS = 5; // มากกว่าคนที่เท่ากันเสมอ (สูงสุด 4) คนสุดท้ายจึงยังได้เลือก
+const LOT_RANKS = Object.keys(RANK_ORDER).filter((r) => r !== '2' && r !== 'Q'); // เลี่ยงเลขที่ชวนให้นึกว่าเป็นสเปโต
+
+// กลุ่มที่ต้องตัดสินด้วยการ์ด: เฉพาะที่เท่ากันแล้วผลต่าง
+export function tiedGroups(end, config) {
+  if (end.ngoh && config.ngohRule === 'all') return []; // จ่ายแทนทั้งวง: ใครน้อยใครกลางยอดเท่าเดิม
+  const top = end.type === 'STOCK_OUT' ? Math.max(...end.list.map((l) => l.net)) : null;
+  return [...new Set(end.list.map((l) => l.net))].sort((a, b) => b - a).map((net) => {
+    const win = net === top; // แย่งกันชนะ: คนมืดก็มีสิทธิ์ · แย่งช่องเสีย: คนมืดเสียมากอยู่แล้ว ไม่ต้องเลือก
+    return { win, net, ids: end.list.filter((l) => l.net === net && (win || !l.forcedBig)).map((l) => l.id) };
+  }).filter((g) => g.ids.length > 1);
+}
+
+function closeRound(s, end, rng) {
+  const groups = tiedGroups(end, s.config);
+  if (!groups.length) { settleRound(s, end, rng); return; }
+  s.status = 'LOTS';
+  s.lots = { end, groups: groups.map((g) => ({
+    ...g,
+    cards: shuffle(LOT_RANKS, rng).slice(0, LOT_CARDS).map((rank) => { const suit = 'SHDC'[Math.floor(rng() * 4)]; return { id: suit + rank, suit, rank }; }),
+    picks: {}, // { [id]: ลำดับการ์ดที่เลือก }
+    auto: [],  // คนที่ระบบเลือกให้ (หมดเวลา/หลุด)
+  })) };
+}
+
+export const lotsPending = (s) => (s.status === 'LOTS' ? s.lots.groups.flatMap((g) => g.ids.filter((id) => !(id in g.picks))) : []);
+export const freeLots = (g) => g.cards.map((_, i) => i).filter((i) => !Object.values(g.picks).includes(i));
+
+// เลือกการ์ดใบที่ index (0-4) · ครบทุกคนแล้วเปิดพร้อมกันและคิดแต้ม
+export function pickLot(s, pid, index, { auto = false, rng = Math.random } = {}) {
+  if (s.status !== 'LOTS') throw new Error('ตอนนี้ไม่มีการ์ดให้เลือก');
+  const g = s.lots.groups.find((x) => x.ids.includes(pid));
+  if (!g) throw new Error('รอบนี้คุณไม่ต้องเลือกการ์ด');
+  if (pid in g.picks) throw new Error('เลือกการ์ดไปแล้ว');
+  if (!Number.isInteger(index) || index < 0 || index >= g.cards.length) throw new Error('ไม่มีการ์ดใบนี้');
+  if (Object.values(g.picks).includes(index)) throw new Error('มีคนเลือกใบนี้ไปแล้ว');
+  g.picks[pid] = index;
+  if (auto) g.auto.push(pid);
+  if (lotsPending(s).length) return s;
+  const cardOf = Object.fromEntries(s.lots.groups.flatMap((x) => x.ids.map((id) => [id, x.cards[x.picks[id]]])));
+  const { end } = s.lots;
+  settleRound(s, { ...end, list: end.list.map((l) => (cardOf[l.id] ? { ...l, lot: -RANK_ORDER[cardOf[l.id].rank] } : l)) }, rng);
+  return s;
+}
+
+// รู้อันดับครบแล้ว → คิดแต้มจบรอบ
+function settleRound(s, end, rng) {
+  const { type, knockType, closeCard, ngoh } = end;
+  const won = type === 'STOCK_OUT' ? score.sortByNet(end.list, rng)[0].id : end.by;
+  const losers = end.list.filter((l) => l.id !== won);
+  s.winnerId = won;
+  if (ngoh && s.config.ngohRule === 'all') {
     const isDark = knockType === 'dark' || knockType === 'darkColor';
     // โง่มืดจนชนมืด = น็อคมืดตั้งแต่ต้นรอบ (รอบแรกของตา) → ×4
     const chonMued = isDark && s.turnNo <= s.playerIds.length;
     const mult = chonMued ? 4 : null; // null = ใช้ตัวคูณตาม knockType
     const label = chonMued ? 'โง่มืดจนชนมืด' : isDark ? 'โง่มืด' : 'โง่';
-    const n = score.placementNgoh(pid, s.foolPickup.fool, losers, knockType, s.config, mult, rng);
-    addEvent(s, objToDeltas(n.deltas), 'KNOCK_NGOH', pid, `${label} (${knockType})`, {
-      shares: n.shares, mult: n.mult,
-      recap: { from: s.foolPickup.fool, picker: pid, card: s.foolPickup.card, meld: s.foolPickup.meld, closeCard: faceDown },
+    const n = score.placementNgoh(won, ngoh.fool, losers, knockType, s.config, mult, rng);
+    addEvent(s, objToDeltas(n.deltas), 'KNOCK_NGOH', won, `${label} (${knockType})`, {
+      shares: n.shares, mult: n.mult, recap: recapOf(end),
     });
-    s.direction *= -1; // วนทิศเมื่อโง่
   } else {
-    // ผลแพ้ชนะปกติ
-    const deltas = score.placementNormal(pid, losers, knockType, s.config, rng);
-    addEvent(s, objToDeltas(deltas), 'KNOCK', pid, `น็อค (${knockType})`, score.lossTiersOf(deltas, knockType, s.config));
+    const deltas = score.placementNormal(won, losers, knockType, s.config, rng);
+    addEvent(s, objToDeltas(deltas), type, won, type === 'KNOCK' ? `น็อค (${knockType})` : 'กองจั่วหมด แต้มสูงสุดชนะ', score.lossTiersOf(deltas, knockType, s.config));
+    if (ngoh) {
+      addEvent(s, score.payToOthers(ngoh.fool, s.playerIds, s.config.ngohEach), 'NGOH_EACH', ngoh.fool, `โง่ จ่ายคนละ ${s.config.ngohEach}`, { recap: recapOf(end) });
+    }
   }
+  if (ngoh) s.direction *= -1; // วนทิศเมื่อโง่ ทุกแบบการจ่าย
 
-  // โบนัสใบปิด: ฝากได้ หรือ เป็นสเปโต
-  const layable = s.melds.some((m) => canLayOff(faceDown, m.cards.map((mc) => mc.card)));
-  if (layable || isSpeto(faceDown)) {
-    addEvent(s, score.collectFromOthers(pid, s.playerIds, s.config.bonus.closeCard),
-      'CLOSE_CARD', pid, `ใบปิดพิเศษ ${faceDown.id}`);
+  if (type === 'KNOCK') {
+    // โบนัสใบปิด: ฝากได้ หรือ เป็นสเปโต
+    const layable = s.melds.some((m) => canLayOff(closeCard, m.cards.map((mc) => mc.card)));
+    if (layable || isSpeto(closeCard)) {
+      addEvent(s, score.collectFromOthers(won, s.playerIds, s.config.bonus.closeCard),
+        'CLOSE_CARD', won, `ใบปิดพิเศษ ${closeCard.id}`);
+    }
+    applyAmSpeto(s, won); // ผู้แพ้ถือสเปโตไม่ลง
+  } else {
+    s.starterId = s.lastDrawerId;
+    applyAmSpeto(s, null); // กองหมด: ไม่ยกเว้นใคร — ผู้ชนะถือสเปโตไม่เกิดก็เสียอม
   }
-
-  // อมสเปโต: ผู้แพ้ถือสเปโตไม่ลง
-  applyAmSpeto(s, pid);
-
-  s.status = 'ENDED';
-  return s;
-}
-
-// กองจั่วหมด ไม่มีคนน็อค → คนแต้มสุทธิสูงสุดชนะ (ไล่อันดับเหมือนน็อคปกติ ×1)
-// แต้มเท่ากัน → สุ่มตัดสิน (เฉพาะคู่ที่เท่า) · อมสเปโต: ทุกคนที่ถือ รวมผู้ชนะ (ไม่ได้เกิด=เสียอม)
-function endRoundStockOut(s, rng = Math.random) {
-  const ranked = score.sortByNet(s.playerIds.map((id) => ({
-    id,
-    net: score.playerNet({ melded: cardsPlacedBy(s, id), hand: s.hands[id] }, s.headId),
-    forcedBig: !s.playerStates[id].hasMelded,
-  })), rng); // เท่ากัน → สุ่ม
-  const winner = ranked[0].id;
-  s.winnerId = winner;
-  s.starterId = s.lastDrawerId;
-  const losers = ranked.slice(1);
-  const deltas = score.placementNormal(winner, losers, 'normal', s.config, rng);
-  addEvent(s, objToDeltas(deltas), 'STOCK_OUT', winner, 'กองจั่วหมด แต้มสูงสุดชนะ', score.lossTiersOf(deltas, 'normal', s.config));
-  applyAmSpeto(s, null); // กองหมด: ไม่ยกเว้นใคร — ผู้ชนะถือสเปโตไม่เกิดก็เสียอม
   s.status = 'ENDED';
 }
+const recapOf = ({ by, closeCard, ngoh }) => ({ from: ngoh.fool, picker: by, card: ngoh.card, meld: ngoh.meld, closeCard });
 
 // อมสเปโต — ทุกคน(ยกเว้น exemptId ถ้ามี)ที่ถือสเปโตในมือ → ผู้อมจ่ายคนอื่นคนละ 1 ต่อ 1 ใบ
 // น็อค: exempt ผู้น็อค (ใบปิดสเปโตคิด CLOSE_CARD แล้ว) · กองหมด: exempt=null (ไม่ยกเว้น)

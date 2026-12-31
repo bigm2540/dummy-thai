@@ -5,6 +5,7 @@ import * as rm from '../server/room/roomManager.js';
 import { createGameServer } from '../server/socket/handlers.js';
 import { newEvents, justLaid, cues } from '../client/js/cues.js';
 import { pickOptions, bestGroups, checkMeld, layoffTargets } from '../client/js/rules.js';
+import { drawRoomLots } from './lots-helper.js';
 
 const c = (id) => ({ id, suit: id[0], rank: id.slice(1) });
 const cs = (t) => t.split(' ').filter(Boolean).map(c);
@@ -149,13 +150,14 @@ test('สุ่มลงสุ่มย้อน 150 รอบ: เพื่อ�
       const r = room.round; const pid = r.playerIds[r.currentSeat]; const friend = r.playerIds.find((p) => p !== pid); const act = (a, p) => rm.applyAction(room, pid, a, p);
       const me = () => view(room, pid).round; const turn = r.turnNo; const stack = []; let seen = view(room, friend);
       const step = (a, p) => { const s = structuredClone(room.round); try { act(a, p); } catch { return; } stack.push(s); drafts++; };
-      for (let k = 0; k < 9 && !room.awaitingNextRound && room.round.turnNo === turn; k++) {
+      for (let k = 0; k < 9 && room.round.status === 'PLAYING' && room.round.turnNo === turn; k++) {
         if (stack.length && rnd() < 0.4) { act('UNDO'); undone++; assert.deepEqual(room.round, stack.pop()); }
         else if (room.round.phase === 'DRAW') { const o = pickOptions(me()); if (o.length && rnd() < 0.8) { const q = any(o); step('PICK_DISCARD', { targetIndex: q.i, plan: q.plan }); } else { const v = me(); act(v.lastTurn ? 'PASS' : 'DRAW_STOCK'); seen = view(room, friend); continue; } }
         else { const v = me(); const g = bestGroups(v.yourHand).filter((x) => checkMeld(x, v).ok); const l = v.yourHand.flatMap((q) => layoffTargets(q, v).map((m) => [q, m])); if (g.length && rnd() < 0.7) step('MELD', { cardIds: any(g).map((q) => q.id) }); else if (l.length) { const [q, m] = any(l); step('LAYOFF', { cardId: q.id, meldId: m.id }); } else break; }
         assert.deepEqual(view(room, friend), seen); assert.equal(count(room.round), 52); assert.equal(room.draft?.moves.length ?? 0, stack.length);
       }
-      if (!room.awaitingNextRound && room.round.turnNo === turn) rm.playTimeout(room);
+      if (!room.awaitingNextRound && room.round.status === 'PLAYING' && room.round.turnNo === turn) rm.playTimeout(room);
+      drawRoomLots(room, rnd);
     }
     assert.equal(room.draft, null);
   }

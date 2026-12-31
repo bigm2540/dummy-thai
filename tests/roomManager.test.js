@@ -7,6 +7,7 @@ import {
   playerById, MAX_PLAYERS,
 } from '../server/room/roomManager.js';
 import { isZeroSum } from '../server/game/scoring.js';
+import { drawRoomLots } from './lots-helper.js';
 
 // ตัวสร้างรหัส/โทเคนแบบกำหนดได้ (เทส)
 let codeN = 0; let tokN = 0;
@@ -110,6 +111,9 @@ test('จบรอบ → สะสม totalScore + lastSummary + awaitingNextRo
     r.playerStates[id] = { hasMelded: true, firstMeldTurn: 1, hasPlayed: true, shownSpeto: false };
   });
   applyAction(room, 'p1', 'KNOCK', { faceDownCardId: 'SK' });
+  assert.equal(room.round.status, 'LOTS'); // แต้มเท่ากันทั้งสามคน ยังไม่คิดแต้มจนกว่าจะเลือกการ์ดครบ
+  assert.ok(!room.awaitingNextRound);
+  drawRoomLots(room);
   assert.equal(room.round.status, 'ENDED');
   assert.ok(room.awaitingNextRound);
   assert.ok(room.lastSummary);

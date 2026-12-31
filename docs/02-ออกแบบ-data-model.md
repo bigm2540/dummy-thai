@@ -180,7 +180,7 @@ Room (ห้อง)
 | `playerStates` | { [playerId]: PlayerRoundState } | สถานะรายคนในรอบ |
 | `discardInfo` | map | ใครทิ้งใบไหน ตาที่เท่าไร ใช้ตัดสินปี้ (กรอบวนครบ 1 รอบ) และโง่ (กรอบ 1 ตา) |
 | `drawnId` | cardId \| null | ใบที่เพิ่งจั่วในตานี้ (ใช้เลือกใบทิ้งตอนหมดเวลา) |
-| `status` | RoundStatus | `PLAYING` / `ENDED` |
+| `status` | RoundStatus | `PLAYING` / `LOTS` (แต้มเท่ากัน กำลังจับไพ่) / `ENDED` |
 | `winnerId` | playerId \| null | คนน็อค (ถ้ามี) |
 | `events` | ScoreEvent[] | บันทึกคะแนนที่เกิดในรอบนี้ |
 
@@ -227,8 +227,10 @@ Room (ห้อง)
 | `amSpeto.self` | -3 | อมสเปโต (ถือไม่ลงจนจบ — ผู้อม ต่อใบ) |
 | `amSpeto.others` | +1 | อมสเปโต (ผู้เล่นคนอื่น ได้คนละ) |
 | `moneyRate` | 1 | เรทเงิน: บาทต่อ 1 คะแนน |
+| `ngohRule` | `all` | คนโง่จ่ายแบบไหน: `all` แทนทั้งวง / `each` คนละแต้ม ตั้งตอนเปิดห้อง ล็อกตลอดแมตช์ |
+| `ngohEach` | 1 | แบบ `each`: จ่ายคนอื่นคนละเท่าไร (ไม่คูณ) |
 
-> หมายเหตุ: โง่ = ผลรวมที่คนแพ้ทั้ง 3 คนต้องเสีย (คนโง่และคนมืดนับเสียมาก = 6/7/9) × ตัวคูณน็อค (โง่มืดจนชนมืด ×4) จ่ายให้คนน็อคทั้งหมด
+> หมายเหตุ: โง่ (แบบ `all`) = ผลรวมที่คนแพ้ทั้ง 3 คนต้องเสีย (คนโง่และคนมืดนับเสียมาก = 6/7/9) × ตัวคูณน็อค (โง่มืดจนชนมืด ×4) จ่ายให้คนน็อคทั้งหมด
 
 ---
 
@@ -244,7 +246,7 @@ Room (ห้อง)
 | `turnNo` | number | เกิดตาที่เท่าไร |
 | `note` | string | คำอธิบายสั้น (เช่น "เกิดหัว 3♣") |
 
-**ScoreEventType:** `SHOW_SPETO` · `HEAD_MELD` · `SPETO_MELD` · `SPETO_LAYOFF` · `CLOSE_CARD_BONUS` · `KNOCK_WIN` · `LOSS_RANK` · `TING_DUMMY` · `TING_TEM` · `PEE` · `NGOH` · `AM_SPETO`
+**ScoreEventType:** `SHOW_SPETO` · `HEAD_MELD` · `SPETO_MELD` · `SPETO_LAYOFF` · `CLOSE_CARD_BONUS` · `KNOCK_WIN` · `LOSS_RANK` · `TING_DUMMY` · `TING_TEM` · `PEE` · `NGOH` · `NGOH_EACH` · `AM_SPETO`
 
 ```json
 { "type": "HEAD_MELD", "playerId": "p1", "amount": 1, "turnNo": 5, "note": "เกิดหัว 3♣" }
@@ -277,7 +279,7 @@ Room (ห้อง)
 | `MeldType` | SET, RUN |
 | `TurnPhase` | DRAW, ACTION, END |
 | `KnockType` | NORMAL, DARK, COLOR, DARK_COLOR |
-| `RoundStatus` | PLAYING, ENDED |
+| `RoundStatus` | PLAYING, LOTS, ENDED |
 | `RoomStatus` | WAITING, PLAYING, FINISHED |
 
 ---
@@ -297,6 +299,7 @@ Room (ห้อง)
 | `UNDO` | — | ย้อน `PICK_DISCARD`/`MELD`/`LAYOFF` ล่าสุดของตานี้ (ดู 14.4.2) |
 | `DISCARD` | `cardId` | END |
 | `KNOCK` | `faceDownCardId` | END |
+| `PICK_LOT` | `index` (0-4) | รอบสถานะ `LOTS` เฉพาะคนที่แต้มเท่ากันและยังไม่เลือก · หน้าไพ่ไม่ส่งให้ใครจนกว่าจะเลือกครบทุกคน |
 
 ---
 

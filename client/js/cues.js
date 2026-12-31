@@ -32,14 +32,18 @@ export function cues(prev, v) {
   if (!o || (prev.awaitingNextRound && !v.awaitingNextRound)) return isTurn(v) ? [['deal', 0], ['turn', 0.75]] : [['deal', 0]];
   const out = []; let t = 0; const add = (n, d) => { out.push([n, t]); t += d; };
   const fresh = newEvents(o.events, r.events); const end = r.status === 'ENDED' && o.status !== 'ENDED';
-  const knocked = fresh.some((e) => /^KNOCK/.test(e.type));
+  // แต้มเท่ากัน: น็อคเกิดก่อน แต้มมาทีหลังตอนจับไพ่ครบ เสียงน็อคจึงดังตั้งแต่ตอนน็อค ไม่ดังซ้ำ
+  const lots = r.status === 'LOTS'; const drew = o.status === 'LOTS'; const picks = (q) => q.lots?.groups.reduce((n, g) => n + Object.keys(g.picks).length, 0) ?? 0;
+  const knocked = !drew && (fresh.some((e) => /^KNOCK/.test(e.type)) || (lots && r.lots.end.type === 'KNOCK'));
   if (r.stockCount < o.stockCount) add('draw', 0.18);
   const back = laid(r) < laid(o); if (back) add('draw', 0.18); // ย้อน: ไพ่กลับเข้ามือ
   if (r.melds.length > o.melds.length) add('meld', 0.4); else if (laid(r) > laid(o)) add('lay', 0.25);
   const top = r.discard[r.discard.length - 1]?.id;
   if (!back && top && top !== o.discard[o.discard.length - 1]?.id && r.discard.length > o.discard.length) add('discard', 0.22);
+  if (drew && picks(r) > picks(o)) add('draw', 0.3);
+  if (drew && end) add('meld', 0.9); // เปิดไพ่พร้อมกัน
   if (knocked) add('knock', 0.85);
-  if (end) { add(r.winnerId === v.you ? 'win' : fresh.some((e) => e.type === 'KNOCK_NGOH') ? 'fool' : 'over', 0.6); return out; }
+  if (end) { add(r.winnerId === v.you ? 'win' : fresh.some((e) => /NGOH/.test(e.type)) ? 'fool' : 'over', 0.6); return out; }
   const me = fresh.reduce((s, e) => s + deltaOf(e, v.you), 0);
   if (me) add(me > 0 ? 'gain' : 'lose', 0.4);
   if (isTurn(v) && !isTurn(prev)) out.push(['turn', Math.max(t, 0.3)]);

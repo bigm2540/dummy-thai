@@ -6,9 +6,9 @@
 import {
   startRound, nextDealerSeat,
   drawStock, pickDiscard, meld, layoff, discard, knock, showSpeto, passTurn,
-  totals,
+  totals, pickLot, lotsPending, freeLots,
 } from '../game/round.js';
-import { DEFAULT_CONFIG, toMoney, deadwoodPoints, meldedPoints } from '../game/scoring.js';
+import { DEFAULT_CONFIG, cleanNgohRule, toMoney, deadwoodPoints, meldedPoints } from '../game/scoring.js';
 import { getPlayerView } from '../game/playerView.js';
 import { timeoutMove } from '../game/timeout.js';
 import { BOT_LEVELS, botMove } from '../game/bot.js';
@@ -38,10 +38,12 @@ export const IDLE_AFTER = 2;     // หมดเวลาติดกันก�
 export const IDLE_SECONDS = 10;  // เวลาต่อตาของคนที่ไม่อยู่หน้าจอ/หลุดอยู่ (วงจะได้ไม่ต้องรอ)
 export const cleanTurnSeconds = (n) => (TURN_CHOICES.includes(n) ? n : 0);
 
+const turnRunning = (room) => room.status === 'PLAYING' && !room.awaitingNextRound && room.round?.status === 'PLAYING';
+
 // เวลาของตาปัจจุบัน (วินาที) · 0 = ไม่จับ
 export function turnBudget(room) {
   const full = room.settings.turnSeconds;
-  if (!full || room.status !== 'PLAYING' || room.awaitingNextRound) return 0;
+  if (!full || !turnRunning(room)) return 0;
   const pid = room.round.playerIds[room.round.currentSeat];
   const away = !playerById(room, pid).connected || (room.idle?.[pid] ?? 0) >= IDLE_AFTER;
   return away ? Math.min(IDLE_SECONDS, full) : full;
@@ -52,7 +54,7 @@ export const DEAL_MS = 1200;   // รอบใหม่: เผื่อเว�
 export const LATE_MS = 900;    // จอขึ้น 0 แล้วรออีกนิด เผื่อคำสั่งสุดท้ายยังเดินทางมาไม่ถึง
 export function syncClock(room, now = Date.now()) {
   const { round } = room;
-  if (!room.settings.turnSeconds || room.status !== 'PLAYING' || room.awaitingNextRound) { room.clock = null; return null; }
+  if (!room.settings.turnSeconds || !turnRunning(room)) { room.clock = null; return null; }
   if (room.clock?.round !== round || room.clock.turnNo !== round.turnNo) {
     const seconds = turnBudget(room);
     room.clock = { round, turnNo: round.turnNo, seconds, endsAt: now + seconds * 1000 + (round.turnNo === 1 ? DEAL_MS : 0) };
@@ -75,6 +77,47 @@ export function playTimeout(room) {
   return room.lastAuto;
 }
 
+// ---------- แต้มเท่ากัน: เวลาเลือกการ์ด ----------
+export const LOT_MS = 30_000;     // เลือกไม่ทัน ระบบเลือกให้ (รวมเวลาที่ดูจังหวะน็อคค้างไว้)
+export const LOT_AWAY_MS = 5_000; // คนที่หลุดอยู่ รอเผื่อกลับมาทันแค่นี้
+export const LOT_BOT_MS = 1_300;  // บอทเว้นจังหวะก่อนเลือก
+const lotsRunning = (room) => room.status === 'PLAYING' && room.round?.status === 'LOTS';
+
+// คนถัดไปที่ระบบต้องเลือกให้ { pid, ms } · null = ไม่มีการ์ดให้เลือก · บอทรอให้คนในกลุ่มเดียวกันเลือกก่อนเสมอ
+export function nextLot(room, now = Date.now()) {
+  if (!lotsRunning(room)) { room.lotClock = null; return null; }
+  const { round } = room;
+  if (room.lotClock?.round !== round) room.lotClock = { round, since: now, lastAt: now };
+  const { since, lastAt } = room.lotClock;
+  const pending = lotsPending(round);
+  const due = [];
+  for (const pid of pending) {
+    const p = playerById(room, pid);
+    if (p.bot) {
+      const { ids } = round.lots.groups.find((g) => g.ids.includes(pid));
+      if (!ids.some((id) => pending.includes(id) && !playerById(room, id).bot)) due.push({ pid, at: lastAt + LOT_BOT_MS });
+    } else {
+      due.push({ pid, at: p.connected ? since + LOT_MS + LATE_MS : Math.min(since + LOT_MS, Math.max(since, p.disconnectedAt ?? 0) + LOT_AWAY_MS) });
+    }
+  }
+  const first = due.reduce((a, b) => (b.at < a.at ? b : a));
+  return { pid: first.pid, ms: Math.max(0, first.at - now) };
+}
+
+// ระบบ/บอทเลือกการ์ดให้ 1 คน (สุ่มจากใบที่ยังว่าง)
+export function autoLot(room, pid, rng = Math.random) {
+  const free = freeLots(room.round.lots.groups.find((g) => g.ids.includes(pid)));
+  takeLot(room, pid, free[Math.floor(rng() * free.length)], !playerById(room, pid).bot);
+}
+
+function takeLot(room, pid, index, auto = false) {
+  const next = structuredClone(room.round);
+  pickLot(next, pid, index, { auto });
+  overwrite(room.round, next);
+  if (room.lotClock) room.lotClock.lastAt = Date.now();
+  if (room.round.status === 'ENDED') finalizeRound(room);
+}
+
 // ---------- ตัวสร้างรหัส/โทเคน (inject ได้เพื่อเทส) ----------
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // เลี่ยง 0/O/1/I
 function randomCode(len = 4) {
@@ -90,7 +133,7 @@ function randomToken() {
 
 // ---------- สร้าง/เข้า/ออกห้อง ----------
 export function createRoom({
-  hostName, config = DEFAULT_CONFIG, moneyRate, settings = DEFAULT_SETTINGS,
+  hostName, config = DEFAULT_CONFIG, moneyRate, ngohRule, settings = DEFAULT_SETTINGS,
   genCode = randomCode, genToken = randomToken,
 } = {}) {
   // เรทเงิน (บาท/คะแนน) ที่ host เลือก → override moneyRate ใน config · ไม่ส่งมา = ค่าเริ่มต้น
@@ -102,7 +145,7 @@ export function createRoom({
     code: genCode(),
     hostId: null,
     players: [],          // เรียงตาม seat
-    config: { ...config, moneyRate: rate },
+    config: { ...config, moneyRate: rate, ngohRule: cleanNgohRule(ngohRule ?? config.ngohRule) }, // กติกาคงเดิมทั้งแมตช์
     settings,
     status: 'WAITING',    // WAITING / PLAYING / FINISHED
     round: null,
@@ -337,6 +380,7 @@ const PAYLOAD_CHECKS = {
   LAYOFF: (p) => need(isId(p.cardId) && isId(p.meldId)),
   DISCARD: (p) => need(isId(p.cardId)),
   KNOCK: (p) => need(isId(p.faceDownCardId)),
+  PICK_LOT: (p) => need(Number.isInteger(p.index)),
 };
 
 const DISPATCH = {
@@ -382,7 +426,7 @@ function undo(room, playerId) {
 export function applyAction(room, playerId, action, payload = {}) {
   if (room.status !== 'PLAYING' || !room.round) throw new Error('ยังไม่ได้เริ่มเกม');
   if (!playerById(room, playerId)) throw new Error('ไม่พบผู้เล่นในห้อง');
-  if (typeof action !== 'string' || (action !== 'UNDO' && !Object.hasOwn(DISPATCH, action))) throw new Error('ไม่รู้จักคำสั่งนี้');
+  if (typeof action !== 'string' || (action !== 'UNDO' && action !== 'PICK_LOT' && !Object.hasOwn(DISPATCH, action))) throw new Error('ไม่รู้จักคำสั่งนี้');
   need(isObject(payload));
   if (action === 'UNDO') {
     undo(room, playerId);
@@ -390,6 +434,11 @@ export function applyAction(room, playerId, action, payload = {}) {
     return room;
   }
   PAYLOAD_CHECKS[action]?.(payload);
+  if (action === 'PICK_LOT') {
+    takeLot(room, playerId, payload.index);
+    if (room.idle?.[playerId]) room.idle[playerId] = 0; // เลือกเองแล้ว = กลับมาแล้ว
+    return room;
+  }
   // ทำบนสำเนาก่อน สำเร็จแล้วค่อยเขียนกลับ: คำสั่งที่ถูกปฏิเสธกลางทางต้องไม่ทิ้งร่องรอยไว้ในรอบ
   // (เขียนกลับลง object เดิม เพราะนาฬิกาต่อตาจำรอบจากตัว object)
   const next = structuredClone(room.round);
@@ -444,11 +493,12 @@ function buildSummary(room, roundTotals) {
   }));
   return {
     winnerId: room.round.winnerId,
+    lots: getPlayerView(room.round, null).lots, // การ์ดที่เปิดตอนแต้มเท่ากัน
     headId: room.round.headId,
     rows,
     // เฉลย: ไพ่ใบที่ทำให้โง่/ปี้ (เปิดหลังจบรอบ) · โง่ขึ้นก่อน
     recap: room.round.events.filter((e) => e.recap).map((e) => ({ type: e.type, ...e.recap }))
-      .sort((a, b) => (b.type === 'KNOCK_NGOH') - (a.type === 'KNOCK_NGOH')),
+      .sort((a, b) => /NGOH/.test(b.type) - /NGOH/.test(a.type)),
   };
 }
 
@@ -519,6 +569,7 @@ export function getRoomView(room, playerId, now = Date.now()) {
     })),
     settings: room.settings,
     moneyRate: room.config.moneyRate,
+    ngohRule: room.config.ngohRule,
     pointsOnly: isPointsOnly(room),
     awaitingNextRound: room.awaitingNextRound,
     lastSummary: room.lastSummary,
@@ -526,6 +577,7 @@ export function getRoomView(room, playerId, now = Date.now()) {
     readyWait: waitingReady(room),
     readyLeftMs: room.readyUntil ? Math.max(0, room.readyUntil - now) : 0,
     lastAuto: room.lastAuto ?? null,
+    lotLeftMs: lotsRunning(room) && room.lotClock ? Math.max(0, room.lotClock.since + LOT_MS - now) : 0,
     turnClock: room.clock ? { seconds: room.clock.seconds, leftMs: Math.max(0, room.clock.endsAt - now) } : null, // ส่งเวลาที่เหลือ ไม่ส่งเวลานาฬิกา (นาฬิกาเครื่องเพื่อนไม่ตรงกัน)
   };
   if (room.status === 'PLAYING' && room.round) {
