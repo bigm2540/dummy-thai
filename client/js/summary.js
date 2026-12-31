@@ -21,9 +21,10 @@ export function heroText(s, end, nameOf) {
   const mult = end?.mult > 1 ? `คูณ ${end.mult} ` : '';
   const even = out && win.hand ? s.rows.filter((x) => x !== win && x.net === win.net) : [];
   const won = got ? `${mult}ได้แต้มน็อค ${sign(got)}` : '';
+  const each = win.breakdown.find((q) => q.type === 'NGOH_EACH')?.amount; // จ่ายคนละแต้ม: บอกแยก จะได้บวกตรงกับยอดในแถว
   const sub = even.length ? `กองหมด สุทธิเท่ากับ${even.map((x) => nameOf(x.playerId)).join('กับ')} จับไพ่ชนะ`
     : out ? 'กองหมด ไม่มีใครน็อค จึงไม่มีใบปิด'
-      : fool && end?.type === 'KNOCK' ? `${won} ${nameOf(fool.playerId)}โง่`.trim()
+      : fool && end?.type === 'KNOCK' ? `${won} ${nameOf(fool.playerId)}โง่${each ? `จ่ายเพิ่ม ${sign(each)}` : ''}`.trim()
         : fool ? `${nameOf(fool.playerId)}โง่ จ่ายแทนทั้งวง` : won;
   return { winnerId: win.playerId, how, sub, shutCard: !out && win.hand?.length === 1 ? win.hand[0] : null };
 }

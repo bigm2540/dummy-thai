@@ -4,12 +4,13 @@ import { flat } from './summary.js';
 
 const LOSS = ['เสียน้อย', 'เสียกลาง', 'เสียมาก'];
 const and = (names) => names.join('กับ');
+const who = (g, nameOf) => (g.ids.length > 3 ? 'ทั้ง 4 คน' : and(g.ids.map(nameOf)));
 // ใครยังไม่เลือก
 export const lotWait = (lots) => (lots && !lots.done ? lots.groups.flatMap((g) => g.ids.filter((id) => !(id in g.picks))) : []);
 // เราต้องเลือกอยู่ไหม
 export const mustPick = (lots, you) => lotWait(lots).includes(you);
-export const tieWho = (lots, nameOf) => lots.groups.map((g) => and(g.ids.map(nameOf))).join(' และ ');
-export const tieHead = (g, nameOf) => `${and(g.ids.map(nameOf))} แต้มเท่ากันที่ ${flat(g.net)}`;
+export const tieWho = (lots, nameOf) => lots.groups.map((g) => who(g, nameOf)).join(' และ ');
+export const tieHead = (g, nameOf) => `${who(g, nameOf)} แต้มเท่ากันที่ ${flat(g.net)}`;
 export const tieRule = (g) => (g.win ? 'ใบใหญ่สุดชนะรอบนี้' : g.ids.length > 2 ? 'ใบใหญ่เสียน้อย ใบเล็กเสียมาก' : 'ใบใหญ่กว่าเสียน้อยกว่า');
 export const lotTag = (res) => (res.tier == null ? 'ชนะ' : LOSS[res.tier]);
 // กลุ่มของเราขึ้นก่อน จะได้ไม่ต้องเลื่อนหา

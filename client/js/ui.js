@@ -5,7 +5,7 @@ import { esc } from './esc.js';
 import { goneState, hostNotice } from './peers.js';
 import { createSound } from './sound.js';
 import { cues, isTurn, newEvents, justLaid, foldOwn } from './cues.js';
-import { createTapGuard } from './taps.js';
+import { createTapGuard, createStepGuard } from './taps.js';
 import { knockName, sign, flat, isFool, tierOf, isShut, heroText, whyRank, recapItems } from './summary.js';
 import { createBubbles, emoteButtons, EMOTE_GAP_MS } from './chatter.js';
 import { createInstaller, INSTALL_HELP } from './install.js';
@@ -26,7 +26,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 let view = null; let sel = new Set(); let order = []; let sort = 'set'; let busy = false; let screen = '';
 // จบรอบแล้วเดินทีละจังหวะเมื่อผู้เล่นกด: moment (จังหวะน็อคค้างไว้) / look (ดูโต๊ะ) → lots (จับไพ่ ถ้าแต้มเท่ากัน) → done (สรุป)
-let stage = null; let stepAt = 0; let lotEnd = 0; const prefs = { ...DEFAULT_PREFS };
+let stage = null; let lotEnd = 0; const prefs = { ...DEFAULT_PREFS };
 let offline = false; let entering = false; // เน็ตเราหลุด / กำลังเข้าห้อง
 let asked = new Set(); let goneTitle = ''; // เพื่อนหลุดเกินเวลาที่ขึ้นแผ่นไปแล้ว
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('dummy-prefs') || '{}')); } catch { /* เก็บค่าไม่ได้ก็ใช้ค่าเริ่มต้น */ }
@@ -437,11 +437,9 @@ function bigMoment(m, then) {
     <div class="mo-x"><p>${m.sub.replace(' · ', '<br>').replace(/ต้องจับไพ่(ตัดสิน)?/, '<span class="nw">$&</span>')}</p>${m.chips.length ? `<ul>${m.chips.map((c) => `<li class="${tint(c.id)}">${ava(c.id)}<span>${nameOf(c.id)}${c.text ? ` ${c.text}` : ''}</span><b class="${tone(c.amount)}">${sign(c.amount)}</b></li>`).join('')}</ul>` : ''}</div></div>${m.ms ? '' : `<div class="mo-b"><button type="button" class="btn go" data-mo="next">${contText()}</button><button type="button" class="btn" data-mo="look">ดูโต๊ะ</button></div>`}`, `${m.kind} ${t}${m.live ? ' live' : ''}${m.ms ? '' : ' held'}`, m.ms, then);
 }
 // ---------- จังหวะจบรอบ: ทุกก้าวรอให้กดเอง ----------
-function step(to) { stage = to; stepAt = performance.now(); draw(); if (to !== 'look') scrollTo(0, 0); }
+const steps = createStepGuard();
+function step(to) { stage = to; steps.step(); draw(); if (to !== 'look') scrollTo(0, 0); }
 const onward = (how) => step(how === 'look' ? 'look' : view.round?.lots ? 'lots' : 'done');
-// ปุ่มก้าวถัดไปเพิ่งมาอยู่ใต้นิ้ว แตะเบิ้ลจากก้าวก่อนต้องไม่ไปโดน
-const STEPS = new Set(['cont', 'lot', 'next', 'ready', 'end']); const STEP_MS = 450;
-const tooSoon = (name) => STEPS.has(name) && performance.now() - stepAt < STEP_MS;
 // เพื่อนจับไพ่เสร็จระหว่างที่เราค้างจังหวะน็อคอยู่
 function syncMoment() { if (!moment.held) return; const b = $('#moment [data-mo=next]'); if (b && b.innerHTML !== contText()) b.innerHTML = contText(); }
 
@@ -576,6 +574,12 @@ function setPref(k, on) {
   draw();
 }
 
+// จบแมตช์ตอนนี้แล้วรอบนี้นับไหม: จบรอบแล้วนับ · กำลังจับไพ่ ระบบเลือกการ์ดที่เหลือให้แล้วนับ · ยังเล่นอยู่ไม่นับ
+const endNote = () => { const what = money() ? 'คิดเงิน' : 'สรุปแต้ม'; const at = view.round?.status;
+  return at === 'ENDED' ? `${what}ทั้งวงเลย นับแต้มรอบนี้ด้วย จบแล้วกลับมาเล่นต่อไม่ได้`
+    : at === 'LOTS' ? `ระบบจะเลือกไพ่ให้คนที่ยังไม่ได้เลือก แล้ว${what}ทั้งวงเลย นับแต้มรอบนี้ด้วย`
+      : `แต้มของรอบที่กำลังเล่นอยู่จะไม่ถูกนับ ${what}จากรอบที่จบแล้วเท่านั้น`; };
+
 // ---------- คลิกทั้งหมด ----------
 // Android และคอม: กันเมนูกดค้าง/คลิกขวา (iPhone กันด้วย CSS)
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest('input,textarea')) e.preventDefault(); });
@@ -592,8 +596,8 @@ const DO = {
   discard: () => act('DISCARD', { cardId: selected()[0].id }), knock: () => act('KNOCK', { faceDownCardId: view.round.yourHand[0].id }),
   sort: () => { sort = { set: 'suit', suit: 'rank', rank: prefs.assist ? 'set' : 'suit', own: prefs.assist ? 'set' : 'suit' }[sortNow()]; draw(); },
   menu: menuSheet, rules: () => rulesSheet(), rtab: (t) => { rulesSheet(t.dataset.rt); $(`[data-rt=${t.dataset.rt}]`, sheet)?.focus({ preventScroll: true }); sheet.scrollTop = 0; }, close: closeSheet, score: () => openSheet('แต้มในวง', scoreHtml(), 'tallys'),
-  start: () => send('room:start'), next: (t) => { t.disabled = true; reset(); send('round:next').then((ok) => { if (!ok) t.disabled = false; }); }, ready: () => send('round:ready'), end: () => send('room:close'), again: () => { reset(); send('room:newMatch'); },
-  askend: () => openSheet('จบแมตช์ตอนนี้?', `<p>แต้มของรอบที่กำลังเล่นอยู่จะไม่ถูกนับ ${money() ? 'คิดเงิน' : 'สรุปแต้ม'}จากรอบที่จบแล้วเท่านั้น</p><div class="stack"><button class="btn risk" data-do="endnow">จบแมตช์</button><button class="btn" data-do="close">เล่นต่อ</button></div>`),
+  start: () => send('room:start'), next: (t) => { t.disabled = true; reset(); send('round:next').then((ok) => { if (!ok) t.disabled = false; }); }, ready: () => send('round:ready'), end: () => DO.askend(), again: () => { reset(); send('room:newMatch'); },
+  askend: () => { steps.step(); openSheet('จบแมตช์ตอนนี้?', `<p>${endNote()}</p><div class="stack"><button class="btn go" data-do="close">เล่นต่อ</button><button class="btn risk" data-do="endnow">จบแมตช์</button></div>`); },
   endnow: () => { closeSheet(); send('room:close'); },
   addbot: () => send('bot:add', { level: 'mid' }), delbot: (t) => send('bot:remove', { id: t.dataset.who }),
   fillbots: async () => { for (let k = 4 - view.players.length; k > 0; k--) if (!await send('bot:add', { level: 'mid' })) return; },
@@ -614,7 +618,7 @@ const DO = {
 };
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-do],[data-tab],[data-hand],[data-dig],button[data-mid],[data-grp],[data-opt],[data-lay]'); if (!t || t.disabled) return; const d = t.dataset;
-  if (d.do) { if (tooSoon(d.do)) return; if (!t.closest('.acts') || live(d.do)) DO[d.do](t); } else if (d.tab) { form.tab = d.tab; lobby(); $(`[data-tab="${d.tab}"]`).focus(); }
+  if (d.do) { if (steps.soon(d.do)) return; if (!t.closest('.acts') || live(d.do)) DO[d.do](t); } else if (d.tab) { form.tab = d.tab; lobby(); $(`[data-tab="${d.tab}"]`).focus(); }
   else if (d.hand) { if (drag.just) return; sel.has(d.hand) ? sel.delete(d.hand) : sel.add(d.hand); sfx('tap'); draw(); }
   else if (d.dig) { const r = view.round; if (r.playerIds[r.currentSeat] !== view.you) toast('รอถึงตาคุณก่อน'); else if (r.phase !== 'DRAW') toast('เกิดจากกองได้ก่อนจั่วเท่านั้น'); else if (prefs.assist) pickSheet(+d.dig); else { const { id } = r.discard[+d.dig]; sel.has(id) ? sel.delete(id) : sel.add(id); draw(); } }
   else if (d.opt) { const o = pickOptions(view.round)[+d.opt]; act('PICK_DISCARD', { targetIndex: o.i, plan: o.plan }); }
@@ -773,6 +777,7 @@ function syncGone() {
   const title = `${names.map(esc).join(', ')} หลุดไปแล้ว`;
   if (!fresh && !(open && title !== goneTitle)) return;
   goneTitle = title;
+  steps.step(); // แผ่นนี้เด้งขึ้นเอง นิ้วที่กำลังแตะปุ่มข้างล่างต้องไม่ไปโดน "จบแมตช์"
   openSheet(title, '<p>รอให้เพื่อนกลับมา หรือจบแมตช์แล้วสรุปยอดจากรอบที่จบแล้ว</p><div class="stack"><button class="btn go" data-do="gonewait">รอต่อ</button><button class="btn risk" data-do="goneend">จบแมตช์</button></div>', 'peergone');
   lockNet();
 }
@@ -794,7 +799,7 @@ Net.on('room:update', (v) => {
     const news = wasTable && !stage && prev?.round ? newEvents(prev.round.events, r.events) : [];
     const laid = wasTable ? justLaid(prev?.round, r, v.you) : null; if (laid) shine(laid.ids);
     const big = over && r.status === 'LOTS' ? lotsMoment(r, nameNw) : momentOf(news, v.lastSummary, v.you, nameNw);
-    if (over) { stage = big && !big.live ? 'moment' : 'look'; stepAt = performance.now(); if (!sheet.classList.contains('peergone')) closeSheet(); } // แผ่นที่เปิดค้างจะบังโมเมนต์
+    if (over) { stage = big && !big.live ? 'moment' : 'look'; steps.step(); if (!sheet.classList.contains('peergone')) closeSheet(); } // แผ่นที่เปิดค้างจะบังโมเมนต์
     if (big) bigMoment(big, over ? onward : null); else syncMoment();
     if (!stage && r.status === 'LOTS') stage = 'lots'; // เพิ่งกลับเข้าห้องตอนกำลังจับไพ่
     if (prev?.round?.draft && r.events.length < prev.round.events.length) dropFlash(r.events);

@@ -9,9 +9,11 @@ function lotsView(s) {
   const { end, groups } = s.lots;
   const done = s.status === 'ENDED';
   const main = done ? s.events.find((e) => e.type === end.type) : null;
+  // กองหมด: ถ้าที่หนึ่งไม่ได้เท่ากับใคร รู้ผู้ชนะแล้ว (เท่ากันเฉพาะคนแพ้)
+  const by = end.by ?? (groups.some((g) => g.win) ? null : end.list.reduce((a, l) => (l.net > a.net ? l : a)).id);
   return {
     done,
-    end: { type: end.type, by: end.by, knockType: end.knockType, closeCard: end.closeCard, fool: end.ngoh?.fool ?? null, foolCard: end.ngoh?.card ?? null },
+    end: { type: end.type, by, knockType: end.knockType, closeCard: end.closeCard, fool: end.ngoh?.fool ?? null, foolCard: end.ngoh?.card ?? null },
     groups: groups.map((g) => ({
       win: g.win, net: g.net, ids: g.ids, n: g.cards.length, picks: g.picks, auto: g.auto,
       ...(done && {

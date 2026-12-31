@@ -523,6 +523,8 @@ function deltaFor(event, pid) {
 
 // ---------- ปิดห้อง (จบแมตช์) ----------
 export function closeRoom(room) {
+  // แต้มเท่ากันและยังจับไพ่ไม่ครบ: รอบจบไปแล้ว แต้มต้องไม่หาย ระบบเลือกการ์ดที่เหลือให้แล้วคิดแต้มก่อน
+  while (lotsRunning(room)) autoLot(room, lotsPending(room.round)[0]);
   room.draft = null;
   room.status = 'FINISHED';
   room.finalSummary = room.players.map((p) => ({

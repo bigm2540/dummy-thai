@@ -1,3 +1,11 @@
+// จังหวะท้ายรอบ: ปุ่มของหน้าถัดไปมาอยู่ใต้นิ้วพอดี แตะซ้ำที่เดิมต้องไม่ไปโดน · แตะรัวต่อเนื่องจะรอจนกว่าจะหยุดแตะ
+export const STEP_MS = 900;
+const STEPS = new Set(['cont', 'lot', 'next', 'ready', 'end', 'endnow', 'goneend']);
+export function createStepGuard(now = () => performance.now()) {
+  let until = 0;
+  return { step() { until = now() + STEP_MS; }, soon(name) { if (!STEPS.has(name) || now() >= until) return false; until = now() + STEP_MS; return true; } };
+}
+
 // กันแตะเบิ้ล: ปุ่มที่ย้อนไม่ได้เพิ่งสลับมาอยู่ใต้นิ้ว ต้องไม่รับแตะที่ตั้งใจกดปุ่มเก่า (ตรรกะล้วน เทสได้)
 export const SWAP_MS = 800;
 // ทิ้ง เกิด ฝาก ไม่ต้องกัน เพราะต้องเลือกไพ่ใหม่ก่อนเสมอ คนเล่นเร็วจึงไม่สะดุด

@@ -64,7 +64,7 @@ test('โง่แบบจ่ายคนละแต้ม: ยังบอก
   const s = { winnerId: 'p1', rows: [row('p1', 60, { breakdown: [{ type: 'KNOCK', amount: 6 }, { type: 'NGOH_EACH', amount: 1 }] }), row('p2', 10, { breakdown: [{ type: 'KNOCK', amount: -1, tier: 0 }, { type: 'NGOH_EACH', amount: -3 }] }), row('p3', 5), row('p4', 0)],
     recap: [{ type: 'NGOH_EACH', from: 'p2', picker: 'p1', card, meld: [card], closeCard: card }] };
   const end = { type: 'KNOCK', note: 'น็อค (normal)', mult: 1 };
-  assert.equal(heroText(s, end, nameOf).sub, 'ได้แต้มน็อค +6 โต้งโง่');
+  assert.equal(heroText(s, end, nameOf).sub, 'ได้แต้มน็อค +6 โต้งโง่จ่ายเพิ่ม +1');
   assert.match(whyRank(s, end, nameOf), /^คนแพ้เทียบแต้มสุทธิกัน.*โต้งโง่ จ่ายเพิ่มให้คนอื่นคนละ 1$/);
   assert.deepEqual([recapItems(s, nameOf)[0].title, recapItems(s, nameOf)[0].fool], ['โต้งโง่', true]);
 });

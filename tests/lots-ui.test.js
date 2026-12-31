@@ -15,6 +15,7 @@ test('คนที่ยังไม่เลือก และกลุ่ม�
 });
 test('บอกว่าเท่ากันที่เท่าไร และใบใหญ่ได้อะไร', () => {
   assert.equal(tieHead(g2, nameOf), 'คุณกับโต้ง แต้มเท่ากันที่ −5');
+  assert.match(tieHead({ ...g2, ids: ['a', 'b', 'c', 'd'] }, nameOf), /^ทั้ง 4 คน แต้มเท่ากัน/); // ชื่อยาว 4 ชื่อดันการ์ดตกจอเล็ก
   assert.deepEqual([tieRule(g1), tieRule(g2), tieRule({ ids: ['a', 'b', 'c'] })], ['ใบใหญ่สุดชนะรอบนี้', 'ใบใหญ่กว่าเสียน้อยกว่า', 'ใบใหญ่เสียน้อย ใบเล็กเสียมาก']);
   assert.deepEqual([lotTag({ tier: null }), lotTag({ tier: 0 }), lotTag({ tier: 2 })], ['ชนะ', 'เสียน้อย', 'เสียมาก']);
   assert.equal(bestOf({ ids: ['a', 'b'], results: { a: { amount: -2 }, b: { amount: -1 } } }), 'b');

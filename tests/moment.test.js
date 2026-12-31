@@ -83,6 +83,9 @@ test('แต้มเท่ากัน: จังหวะน็อคขึ้
   assert.deepEqual([f.kind, f.id, f.cards.map((x) => x.card.id)], ['fool', 'p2', ['H8', 'SK']]);
   const o = lotsMoment(lots({ type: 'STOCK_OUT', by: null, closeCard: null }, ['p1', 'p2'], ['p3', 'p4']), nameOf);
   assert.deepEqual([o.title, o.sub, o.cards], ['กองหมด!', 'คุณกับโต้ง และ ปอกับมิ้นท์แต้มเท่ากัน ต้องจับไพ่ตัดสิน', []]);
+  assert.equal(o.kind, 'hope'); // ยังไม่มีใครชนะ ต้องไม่มีใครชูมือดีใจ
+  const l = lotsMoment(lots({ type: 'STOCK_OUT', by: 'p4', closeCard: null }, ['p2', 'p3']), nameOf);
+  assert.deepEqual([l.kind, l.id, l.sub], ['cheer', 'p4', 'มิ้นท์แต้มมากสุด ชนะรอบนี้ · โต้งกับปอแต้มเท่ากัน ต้องจับไพ่']);
 });
 
 test('โง่แบบจ่ายคนละแต้ม: ยอดในโมเมนต์รวมแต้มน็อคกับค่าโง่', () => {

@@ -174,9 +174,24 @@ test('บอทเท่ากับคน: บอทรอให้คนเล
   lot(g.seats[0], 4); g.tick(rm.LOT_BOT_MS); assert.equal(Object.keys(r.lots.groups[0].picks).length, 2); g.tick(rm.LOT_BOT_MS); g.tick(rm.LOT_BOT_MS); assert.equal(r.status, 'ENDED'); assert.deepEqual(r.lots.groups[0].auto, []);
 });
 
-test('จบแมตช์กลางการเลือกการ์ด: ตัวจับเวลาไม่ค้างและไม่คิดรอบนั้น', (t) => {
-  const g = table(t); g.setHands(['S5', 'D5', 'HK']); assert.equal(g.seats[0].send('room:close', {}).ok, true); g.tick(60_000);
-  assert.equal(g.room.status, 'FINISHED'); assert.ok(g.room.players.every((p) => p.totalScore === 0)); assert.equal(g.server.lotTimers.size, 0);
+test('จบแมตช์กลางการเลือกการ์ด: ระบบเลือกที่เหลือให้ แต้มรอบนั้นไม่หาย และตัวจับเวลาไม่ค้าง', (t) => {
+  const g = table(t); g.setHands(['S5', 'D5', 'HK']); assert.equal(g.room.round.status, 'LOTS'); lot(g.seats[1], 2); const { round } = g.room; assert.equal(g.seats[0].send('room:close', {}).ok, true); g.tick(60_000);
+  assert.equal(g.room.status, 'FINISHED'); assert.equal(g.server.lotTimers.size, 0);
+  assert.equal(round.status, 'ENDED'); assert.equal(round.lots.groups[0].picks[g.ids[1]], 2); assert.equal(round.lots.groups[0].auto.length, 1);
+  const got = g.room.finalSummary.map((x) => x.totalScore); assert.deepEqual(got, g.room.lastSummary.rows.map((x) => x.roundScore)); assert.ok(got.some((n) => n > 0)); assert.equal(got.reduce((a, n) => a + n, 0), 0);
+});
+
+test('จบแมตช์ตอนยังเล่นอยู่หรือจบรอบแล้ว: ไม่คิดแต้มเพิ่มหรือคิดซ้ำ', (t) => {
+  const r = rm.createRoom({ hostName: 'A' }); for (const name of 'BCD') rm.joinRoom(r, { name }); rm.startGame(r); rm.closeRoom(r); assert.ok(r.players.every((p) => p.totalScore === 0));
+  const h = table(t); h.setHands(['S5', 'D5', 'HK']); lot(h.seats[1], 0); lot(h.seats[2], 1); assert.equal(h.room.round.status, 'ENDED');
+  const was = h.room.players.map((p) => p.totalScore); rm.closeRoom(h.room); assert.deepEqual(h.room.players.map((p) => p.totalScore), was);
+});
+
+test('กองหมดแล้วเท่ากันเฉพาะคนแพ้: บอกผู้ชนะได้เลย · เท่ากันที่หนึ่ง: ยังไม่บอก', () => {
+  const at = (...nets) => { const ids = ['a', 'b', 'c', 'd']; const end = { type: 'STOCK_OUT', by: null, list: ids.map((id, i) => ({ id, net: nets[i] })) };
+    const groups = tiedGroups(end, { ngohRule: 'all' }).map((q) => ({ ...q, cards: [], picks: {}, auto: [] }));
+    return getPlayerView({ ...startRound({ playerIds: ids, deck: buildDeck(), config: DEFAULT_CONFIG }), status: 'LOTS', lots: { end, groups } }, 'a').lots.end.by; };
+  assert.deepEqual([at(9, 5, 5, 1), at(1, 5, 9, 5), at(9, 9, 5, 5)], ['a', 'c', null]);
 });
 
 test('เลือกการ์ดเองแล้วถือว่ากลับมา: ตาถัดไปได้เวลาเต็ม', (t) => {

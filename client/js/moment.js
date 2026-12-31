@@ -14,7 +14,8 @@ const got = (e, id) => (Array.isArray(e.deltas) ? e.deltas.filter((d) => d.id ==
 // จบรอบแล้วแต่แต้มเท่ากัน ยังไม่คิดแต้มจนกว่าจะจับไพ่เสร็จ: โชว์จังหวะน็อคก่อน แล้วบอกว่าใครต้องจับไพ่
 export function lotsMoment(r, nameOf) {
   const { end } = r.lots; const tie = `${tieWho(r.lots, nameOf)}แต้มเท่ากัน`; const base = { chips: [], ms: 0 };
-  if (end.type === 'STOCK_OUT') return { ...base, kind: 'cheer', id: r.lots.groups[0].ids[0], title: 'กองหมด!', sub: `${tie} ต้องจับไพ่ตัดสิน`, cards: [] };
+  if (end.type === 'STOCK_OUT') return end.by ? { ...base, kind: 'cheer', id: end.by, title: 'กองหมด!', sub: `${nameOf(end.by)}แต้มมากสุด ชนะรอบนี้ · ${tie} ต้องจับไพ่`, cards: [] }
+    : { ...base, kind: 'hope', id: r.lots.groups[0].ids[0], title: 'กองหมด!', sub: `${tie} ต้องจับไพ่ตัดสิน`, cards: [] }; // ยังไม่รู้ว่าใครชนะ จึงใช้ท่าลุ้น
   const shut = { card: end.closeCard, tag: 'ใบปิด' }; const how = KNOCK[end.knockType] ?? KNOCK.normal;
   if (end.fool) return { ...base, kind: 'fool', id: end.fool, title: 'โง่!', sub: `${nameOf(end.fool)}ทิ้งให้${nameOf(end.by)}${how} · ${tie} ต้องจับไพ่`, cards: [{ card: end.foolCard, tag: 'ใบที่ทิ้ง' }, shut] };
   return { ...base, kind: 'slam', id: end.by, title: `${how}!`, sub: `${nameOf(end.by)}ชนะ · ${tie} ต้องจับไพ่`, cards: [shut] };

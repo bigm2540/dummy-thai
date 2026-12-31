@@ -1,7 +1,7 @@
 // กันแตะเบิ้ล: แตะ "ย้อน" หรือ "เกิด" รัวแค่ไหนก็ต้องไม่จั่ว ไม่จบรอบ ไม่น็อค
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTapGuard, SWAP_MS } from '../client/js/taps.js';
+import { createTapGuard, createStepGuard, SWAP_MS, STEP_MS } from '../client/js/taps.js';
 import { foldOwn } from '../client/js/cues.js';
 
 const mk = () => { let t = 1000; const g = createTapGuard(() => t); return { g, go: (ms) => { t += ms; } }; };
@@ -35,4 +35,9 @@ test('รวมโบนัสของคนที่เพิ่งลงเ�
   const a = { type: 'HEAD_MELD', by: 'p', deltas: pay(9, -3) }; const b = { type: 'SPETO_LAYOFF_SELF', by: 'p', deltas: pay(9, -3) };
   const pee = { type: 'PEE', by: 'me', deltas: pay(3, -9) }; const full = { type: 'TING_FULL', by: 'p', deltas: pay(-9, 3) };
   assert.deepEqual(foldOwn([a, pee, b, full], 'p', 'me'), { own: [a, b], rest: [pee, full], total: 18, mine: -6 });
+});
+test('แตะ "ไปต่อ" ซ้ำช้าๆ ไม่ไปโดนปุ่มของหน้าถัดไป และปุ่มอื่นไม่ถูกกัน', () => {
+  let t = 0; const g = createStepGuard(() => t); g.step();
+  for (let i = 0; i < 6; i++) { t += 550; for (const n of ['next', 'end', 'endnow', 'goneend', 'ready', 'cont', 'lot']) assert.equal(g.soon(n), true, `${n} ครั้งที่ ${i}`); }
+  assert.equal(g.soon('sound'), false); t += STEP_MS; assert.equal(g.soon('end'), false);
 });
