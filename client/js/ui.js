@@ -7,7 +7,7 @@ import { createSound } from './sound.js';
 import { cues, isTurn, newEvents, justLaid, foldOwn } from './cues.js';
 import { createTapGuard, createStepGuard } from './taps.js';
 import { knockName, sign, flat, isFool, tierOf, isShut, heroText, whyRank, recapItems } from './summary.js';
-import { createBubbles, emoteButtons, EMOTE_GAP_MS } from './chatter.js';
+import { createBubbles, emoteButtons, preloadStickers, EMOTE_GAP_MS } from './chatter.js';
 import { createInstaller, INSTALL_HELP } from './install.js';
 import { momentOf, lotsMoment, createMoment, preloadMoments, artOf } from './moment.js';
 import { rulebook } from './rulebook.js';
@@ -112,7 +112,7 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.className = '
 const sndBtn = () => `<button type="button" class="ib snd" data-do="sound" data-k="snd" role="switch" aria-checked="${prefs.sound}" aria-label="เสียงประกอบ">${ico(prefs.sound ? 'snd' : 'mute')}</button>`;
 // ---------- แซวกันในวง ----------
 const bubbles = createBubbles(); let quietUntil = 0;
-const emoBtn = (cls) => `<button type="button" class="${cls}" data-do="emotes" data-k="emo" aria-label="ส่งอิโมจิหรือคำพูดให้วง"><i aria-hidden="true">💬</i></button>`;
+const emoBtn = (cls) => `<button type="button" class="${cls}" data-do="emotes" data-k="emo" aria-label="ส่งสติกเกอร์ให้วง"><i aria-hidden="true"><img src="img/chat-open.svg" alt="" width="40" height="40" draggable="false"></i></button>`;
 // หน้าสรุปเลื่อนได้: แถวที่หลุดจอหรืออยู่ใต้แถบปุ่ม ไม่ใช้เป็นที่เกาะ
 function inSight(el) {
   const r = el?.getBoundingClientRect(); if (!r) return null;
@@ -561,7 +561,7 @@ const sw = (k, t, d) => `<label class="sw"><span><b>${t}</b><small>${d}</small><
 function menuSheet() {
   const host = view.you === view.hostId; const bots = view.players.filter((p) => p.bot);
   const lvs = bots.length ? `<section class="botset"><h3>ระดับบอท</h3><ul>${bots.map((p) => `<li>${ava(p.id)}<span class="nm">${esc(p.name)}</span>${host ? lvPick(p.id, p.name, p.bot) : `<span class="st">${LV[p.bot][0]} ${pips(p.bot)}</span>`}</li>`).join('')}</ul><p class="note">${host ? 'เปลี่ยนกลางเกมได้ มีผลตั้งแต่ตาถัดไปของบอท' : 'เจ้าของห้องเป็นคนปรับระดับ'}</p></section>` : '';
-  openSheet(`ห้อง ${view.code}`, `<p class="note">กติกาคนโง่ของวงนี้ <b>${ngohName()}</b></p>${lvs}${sw('assist', 'ตัวช่วยเล่น', 'บอกใบที่เกิดได้ ชุดในมือ และเตือนก่อนทิ้งดัมมี่')}${sw('sound', 'เสียงประกอบ', 'เสียงไพ่ เสียงเตือนตาคุณ และนับถอยหลัง')}${sw('emotes', 'อิโมจิจากเพื่อน', 'ปิดแล้วจะไม่เห็นที่เพื่อนแซว')}${sw('four', 'ไพ่ 4 สี', 'แยกสีทุกดอก มองง่ายขึ้นบนจอเล็ก')}<div class="stack"><button class="btn" data-do="rules">กติกาแบบมีภาพ</button>${host ? `<button class="btn risk" data-do="askend">จบแมตช์${money() ? ' คิดเงินเลย' : ''}</button>` : ''}</div>`);
+  openSheet(`ห้อง ${view.code}`, `<p class="note">กติกาคนโง่ของวงนี้ <b>${ngohName()}</b></p>${lvs}${sw('assist', 'ตัวช่วยเล่น', 'บอกใบที่เกิดได้ ชุดในมือ และเตือนก่อนทิ้งดัมมี่')}${sw('sound', 'เสียงประกอบ', 'เสียงไพ่ เสียงเตือนตาคุณ และนับถอยหลัง')}${sw('emotes', 'สติกเกอร์จากเพื่อน', 'ปิดแล้วจะไม่เห็นที่เพื่อนแซว')}${sw('four', 'ไพ่ 4 สี', 'แยกสีทุกดอก มองง่ายขึ้นบนจอเล็ก')}<div class="stack"><button class="btn" data-do="rules">กติกาแบบมีภาพ</button>${host ? `<button class="btn risk" data-do="askend">จบแมตช์${money() ? ' คิดเงินเลย' : ''}</button>` : ''}</div>`);
 }
 sheet.addEventListener('change', (e) => { const k = e.target.dataset.pref; if (!k) return; setPref(k, e.target.checked); });
 function setPref(k, on) {
@@ -570,7 +570,7 @@ function setPref(k, on) {
   if (k === 'assist') { sel = new Set(); toast(on ? 'เปิดตัวช่วยแล้ว' : 'ปิดตัวช่วยแล้ว เลือกไพ่เองทั้งหมด'); }
   if (k === 'sound') { toast(on ? 'เปิดเสียงแล้ว' : 'ปิดเสียงแล้ว'); if (on) setTimeout(() => sfx('turn'), 60);
     $$('[data-do=sound]').forEach((b) => { b.setAttribute('aria-checked', on); b.innerHTML = ico(on ? 'snd' : 'mute'); }); return; } // แก้เฉพาะปุ่ม ไม่วาดทั้งหน้าใหม่
-  if (k === 'emotes') { bubbles.clear(); toast(on ? 'เปิดอิโมจิเพื่อนแล้ว' : 'ปิดอิโมจิเพื่อนแล้ว'); return; }
+  if (k === 'emotes') { bubbles.clear(); toast(on ? 'เปิดสติกเกอร์เพื่อนแล้ว' : 'ปิดสติกเกอร์เพื่อนแล้ว'); return; }
   draw();
 }
 
@@ -604,7 +604,7 @@ const DO = {
   lvl: async (t) => { const { who, lv } = t.dataset; if (!await send('bot:level', { id: who, level: lv })) return; $$(`#sheet [data-do=lvl][data-who="${who}"]`).forEach((b) => b.setAttribute('aria-pressed', b.dataset.lv === lv)); sfx('tap'); },
   flvl: (t) => { form.bots[+t.dataset.who] = t.dataset.lv; $$(`[data-do=flvl][data-who="${t.dataset.who}"]`).forEach((b) => b.setAttribute('aria-pressed', b === t)); sfx('tap'); },
   leave: async () => { if (await send('room:leave')) toLobby(); },
-  emotes: () => openSheet('ส่งให้วง', `${emoteButtons()}${prefs.emotes ? '' : '<p class="note">ตอนนี้ปิดอิโมจิจากเพื่อนอยู่ เปิดได้ในเมนู</p>'}`, 'emo'),
+  emotes: () => openSheet('ส่งให้วง', `${emoteButtons()}${prefs.emotes ? '' : '<p class="note">ตอนนี้ปิดสติกเกอร์จากเพื่อนอยู่ เปิดได้ในเมนู</p>'}`, 'emo'),
   emote: async (t) => {
     closeSheet(); const now = performance.now(); if (now < quietUntil) { toast('ส่งถี่ไป รอแป๊บ'); return; }
     quietUntil = now + EMOTE_GAP_MS; if (!await send('emote:send', { id: t.dataset.emo })) quietUntil = 0;
@@ -809,7 +809,7 @@ Net.on('room:update', (v) => {
     const sum = foldOwn(laid?.done && !big ? news : [], laid?.by, v.you); const rest = news.filter((e) => !sum.own.includes(e));
     if (laid?.done && !big) flash({ play: { ...laid, ...sum } });
     rest.filter((e) => !big || (big.live && e.type !== 'SHOW_SPETO')).forEach(flash);
-    preloadMoments();
+    preloadMoments(); preloadStickers();
   }
   const myTurn = r && r.playerIds[r.currentSeat] === v.you; const was = prev?.round && prev.round.playerIds[prev.round.currentSeat] === v.you;
   if (myTurn && !was && wasTable && !v.awaitingNextRound) navigator.vibrate?.(30);

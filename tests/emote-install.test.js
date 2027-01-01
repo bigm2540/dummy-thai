@@ -1,9 +1,9 @@
-// อิโมจิ/คำพูดด่วนฝั่งหน้าเว็บ และการปักเกมไว้หน้าจอมือถือ
+// สติกเกอร์แชทฝั่งหน้าเว็บ และการปักเกมไว้หน้าจอมือถือ
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { EMOJIS, PHRASES, emoteText } from '../server/game/emotes.js';
-import { bubbleSpot, emoteButtons } from '../client/js/chatter.js';
+import { STICKERS, emoteText } from '../server/game/emotes.js';
+import { bubbleSpot, emoteButtons, preloadStickers, stickerSrc } from '../client/js/chatter.js';
 import { installWay, createInstaller, INSTALL_HELP } from '../client/js/install.js';
 import { createApp } from '../server/app.js';
 
@@ -11,12 +11,34 @@ const file = (p) => new URL(`../client/${p}`, import.meta.url);
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1';
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36';
 
-test('รหัสอิโมจิไม่ซ้ำ ทุกรหัสมีปุ่ม และรหัสแปลกไม่มีข้อความ', () => {
-  const ids = [...EMOJIS, ...PHRASES].map(([k]) => k);
+test('รหัสสติกเกอร์ไม่ซ้ำ ทุกรหัสมีปุ่ม และรหัสแปลกไม่มีข้อความ', () => {
+  const ids = STICKERS.map(([k]) => k);
   assert.equal(new Set(ids).size, ids.length);
   for (const id of ids) assert.ok(emoteButtons().includes(`data-emo="${id}"`), id);
   assert.equal(emoteText('hurry'), 'เร็วหน่อย');
   for (const bad of ['constructor', '__proto__', '', undefined, 3]) assert.equal(emoteText(bad), null);
+});
+
+test('สติกเกอร์ครบ 16 ภาพ คำอยู่ในภาพ ปุ่มไม่มีตัวหนังสือซ้ำ ไม่มีอิโมจิ และเสิร์ฟได้จริง', async () => {
+  assert.equal(STICKERS.length, 16);
+  const html = emoteButtons();
+  assert.equal(html.replace(/<[^>]*>/g, ''), ''); // คำวาดอยู่ในภาพแล้ว ไม่มีข้อความซ้ำใต้ภาพ
+  assert.doesNotMatch(html, /\p{Extended_Pictographic}/u);
+  for (const [id, label] of STICKERS) assert.ok(html.includes(`aria-label="${label}"><img src="${stickerSrc(id)}"`), id);
+  assert.match(readFileSync(file('img/chat-open.svg'), 'utf8'), /^<svg xmlns=/); // ปุ่มเปิดแชทเป็นภาพวาด ไม่ใช่อิโมจิ
+  assert.doesNotMatch(readFileSync(file('js/ui.js'), 'utf8'), /💬/);
+  const loaded = preloadStickers(class { });
+  assert.deepEqual(loaded.map((i) => i.src), STICKERS.map(([id]) => stickerSrc(id)));
+  const { server, io } = createApp();
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    for (const [id] of STICKERS) {
+      const res = await fetch(`http://127.0.0.1:${server.address().port}/${stickerSrc(id)}`);
+      assert.equal(res.headers.get('content-type'), 'image/webp', id);
+      const b = Buffer.from(await res.arrayBuffer());
+      assert.equal(b.toString('ascii', 0, 4) + b.toString('ascii', 8, 12), 'RIFFWEBP', id);
+    }
+  } finally { server.closeAllConnections(); await io.close(); }
 });
 
 test('ลูกโป่งคำพูดไม่ล้นขอบจอ และไม่มีป้ายให้เกาะก็ขึ้นกลางจอด้านบน', () => {
